@@ -1,169 +1,166 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
+import { turn } from '../motion'
 
-const FRAME_COUNT = 534
-const MID_BEAT_CENTER = 300 / (FRAME_COUNT - 1)
-const MID_BEAT_WIDTH = 0.045
+const COUNT = 265
+const SHEETS = Math.ceil(COUNT/9)
+const path = (sheet:number) => './assets/walk/'+String(sheet+1).padStart(2,'0')+'.jpg'
 
-function smooth(t: number) {
-  const x = Math.min(1, Math.max(0, t))
-  return x*x*(3-2*x)
-}
+// Give the fast pan more scroll distance. Median filtering rejects moving foreground details.
+const shifts = Array.from({length:COUNT},(_,i)=>{
+  const samples=turn.slice(Math.max(0,i-96),Math.max(0,i-93))
+  return [0,1].map(axis=>samples.length===3 ? samples.map(p=>p[axis]).sort((a,b)=>a-b)[1] : 0)
+})
+const stops=[0]
+for(let i=1;i<COUNT;i++) stops.push(stops[i-1]+1+Math.abs(shifts[i-1][0])/12)
+const length=stops[COUNT-1]
 
-export default function Scrollymation() {
-  const section = useRef<HTMLDivElement>(null)
-  const reel = useRef<HTMLVideoElement>(null)
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const [paused,setPaused] = useState(false)
-  const intro = useRef<HTMLDivElement>(null)
-  const hint = useRef<HTMLButtonElement>(null)
-  const middle = useRef<HTMLDivElement>(null)
-  const arrival = useRef<HTMLDivElement>(null)
-  const loader = useRef<HTMLDivElement>(null)
-  const viewer = useRef<HTMLDialogElement>(null)
-  const film = useRef<HTMLVideoElement>(null)
+export default function Scrollymation(){
+  const section=useRef<HTMLDivElement>(null)
+  const canvas=useRef<HTMLCanvasElement>(null)
+  const intro=useRef<HTMLDivElement>(null)
+  const cue=useRef<HTMLButtonElement>(null)
+  const loader=useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    const video = reel.current!
-    const container = section.current!
-    const screen = canvas.current!
-    const ctx = screen.getContext('2d')!
-    const motion = matchMedia('(prefers-reduced-motion: reduce)')
-    const frames = FRAME_COUNT
-    const sheets = new Map<number, HTMLImageElement>()
-    let raf = 0, disposed = false, drawn = -1, desired = 0
-    let visible = true
-    let initial = 0
-    const loaded = new Set<number>()
-    function report(n:number){
-      if(disposed || loaded.has(n))return
-      loaded.add(n)
-      if(n>3)return
-      initial++
-      loader.current!.style.setProperty('--load',initial*25+'%')
-      loader.current!.querySelector('output')!.value=initial*25+'%'
-      if(initial===4)loader.current!.style.opacity='0'
+  useEffect(()=>{
+    const container=section.current!
+    const screen=canvas.current!
+    const ctx=screen.getContext('2d',{alpha:false})!
+    const motion=matchMedia('(prefers-reduced-motion: reduce)')
+    const abort=new AbortController()
+    const images=new Map<number,HTMLImageElement>()
+    const ready=new Set<number>()
+    let raf=0, last=0, position=0, painted=-1
+    let sw=0,sh=0, loaded=0, disposed=false
+    const preload=loader.current!
+
+    function schedule(){
+      if(!raf && !disposed)raf=requestAnimationFrame(update)
     }
-    function playback() {
-      if (!visible || paused || motion.matches || viewer.current?.open || document.hidden) video.pause()
-      else video.play().catch(() => {})
+
+    // Keep the compressed photos in the browser cache. Decode a short window either side.
+    function request(n:number){
+      if(n<0 || n>=SHEETS || images.has(n))return
+      const img=new Image()
+      images.set(n,img)
+      img.decoding='async'
+      img.src=path(n)
+      img.decode().then(()=>{
+        if(disposed || images.get(n)!==img)return
+        ready.add(n)
+        if(n<4 && preload.style.opacity!=='0'){
+          const percent=Math.min(100,++loaded*25)+'%'
+          preload.style.setProperty('--load',percent)
+          preload.querySelector('output')!.value=percent
+        }
+        schedule()
+      }).catch(()=>{
+        if(!disposed && images.get(n)===img)images.delete(n)
+      })
     }
-    function requestSheet(n:number) {
-      if (n < 0 || n >= Math.ceil(frames/9) || sheets.has(n)) return
-      const image = new Image()
-      sheets.set(n, image)
-      image.decoding = 'async'
-      image.onload = async () => {
-        await image.decode().catch(()=>{})
-        if (!disposed) { report(n); schedule() }
+
+    function paint(index:number, offset:number, alpha:number){
+      const img=images.get(Math.floor(index/9))!
+      const delta=shifts[Math.floor(position)]
+      // On portrait screens continue turning toward the water past the doorway.
+      const pan=Math.min(1,Math.max(0,(position-148)/116))
+      const focus=Math.max(0,1016-sw)*.39*pan*pan*(3-2*pan)
+      const x=index%3*1152+(1152-sw)/2+focus-delta[0]*offset
+      const y=Math.floor(index%9/3)*648+(648-sh)/2-delta[1]*offset
+      ctx.globalAlpha=alpha
+      ctx.drawImage(img,x,y,sw,sh,0,0,screen.width,screen.height)
+    }
+
+    function update(now:number){
+      raf=0
+      const rect=container.getBoundingClientRect()
+      const progress=motion.matches?0:Math.max(0,Math.min(1,-rect.top/Math.max(1,rect.height-screen.clientHeight)))
+      const time=progress*length
+      const hi=stops.findIndex(p=>p>=time)
+      const goal=hi<=0?0:hi-1+(time-stops[hi-1])/(stops[hi]-stops[hi-1])
+      const dt=last?Math.min(35,now-last):16
+      last=now
+      const distance=goal-position
+      const next=motion.matches || Math.abs(distance)<.03 || rect.bottom<=0 ? goal :
+        position+distance*(1-Math.exp(-dt/88))
+      const i=Math.floor(next),j=Math.ceil(next),id=Math.floor(i/9)
+      const dir=distance>=0?1:-1
+      for(const d of [0,1,-1,2*dir,3*dir,4*dir])request(id+d)
+      for(const k of images.keys())if(Math.abs(k-id)>4){images.delete(k);ready.delete(k)}
+      if(!ready.has(id)||!ready.has(Math.floor(j/9)))return
+      if(loaded>=4 || progress>0 || motion.matches)preload.style.opacity='0'
+      if(next!==painted){
+        position=next
+        const fraction=next-i
+        paint(i,fraction,1)
+        if(j!==i)paint(j,fraction-1,fraction)
+        ctx.globalAlpha=1
+        painted=position
+        screen.dataset.frame=position.toFixed(2)
       }
-      image.onerror = () => { report(n); sheets.delete(n) }
-      image.src = './assets/approach/'+String(n+1).padStart(2,'0')+'.jpg'
-    }
-    function draw(){
-      const id = Math.floor(desired/9)
-      requestSheet(id)
-      const direction = desired >= drawn ? 1 : -1
-      for (const delta of [direction,-direction,2*direction,3*direction]) requestSheet(id+delta)
-      for (const i of sheets.keys()) if(Math.abs(i-id)>4) sheets.delete(i)
-      const img = sheets.get(id)
-      if(!img?.naturalWidth || drawn===desired)return
-      const w=screen.width, h=screen.height
-      const scale=Math.max(w/1152,h/648)
-      const sw=w/scale, sh=h/scale
-      ctx.drawImage(img,desired%3*1152+(1152-sw)/2,Math.floor(desired%9/3)*648+(648-sh)/2,sw,sh,0,0,w,h)
-      drawn=desired
-      screen.dataset.frame=String(drawn)
-    }
-    function update() {
-      raf = 0
-      const distance=container.offsetHeight-screen.clientHeight
-      const progress=motion.matches ? 0 : Math.max(0,Math.min(1,-container.getBoundingClientRect().top/Math.max(1,distance)))
-      const opacity=Math.max(0,1-progress/.035)
-      intro.current!.style.transform='translateY('+(-20*(1-opacity))+'px)'
-      hint.current!.style.opacity=String(Math.max(0,1-progress/.015))
-      hint.current!.inert=progress>=.015
-      middle.current!.style.opacity=String(1-smooth(Math.abs(progress-MID_BEAT_CENTER)/MID_BEAT_WIDTH))
-      const end=smooth((progress-.94)/.06)
-      arrival.current!.style.opacity=String(end)
-      arrival.current!.style.transform='translateY('+((1-end)*18)+'px)' 
+      const opacity=Math.max(0,1-progress/.045)
       intro.current!.style.opacity=String(opacity)
+      intro.current!.style.transform='translateY('+(-20*(1-opacity))+'px)'
       intro.current!.inert=opacity<.1
-      desired=Math.round(progress*(frames-1))
-      if(!motion.matches && container.getBoundingClientRect().bottom>0) draw()
-      const fade=drawn<0 ? 0 : smooth(progress/.035)
-      screen.style.opacity=String(fade)
-      if(visible!==(fade<1)){visible=fade<1;playback()}
+      cue.current!.style.opacity=String(Math.max(0,1-progress/.02))
+      cue.current!.inert=progress>=.02
+      if(position!==goal)schedule()
     }
-    function schedule(){if(!raf)raf=requestAnimationFrame(update)}
     function resize(){
       const dpr=Math.min(devicePixelRatio,1.25)
       screen.width=Math.round(screen.clientWidth*dpr)
       screen.height=Math.round(screen.clientHeight*dpr)
-      ctx.imageSmoothingQuality="medium"
-      drawn=-1
-      update()
-      playback()
+      // Leave enough overscan to compensate for the camera pan between frames.
+      const scale=Math.max(screen.width/1016,screen.height/624)
+      sw=screen.width/scale
+      sh=screen.height/scale
+      ctx.imageSmoothingQuality='medium'
+      painted=-1
+      schedule()
     }
-    if(motion.matches || location.hash==='#compare')loader.current!.style.opacity='0'
-    else [0,1,2,3].forEach(requestSheet)
-    const timeout=window.setTimeout(()=>{loader.current!.style.opacity='0'},4500)
+    if(location.hash==='#compare')preload.style.opacity='0'
+    const timeout=setTimeout(()=>{preload.style.opacity='0'},5000)
     resize()
-    const modal=viewer.current!
-    modal.addEventListener('close',playback)
-    document.addEventListener('visibilitychange',playback)
+    let cursor=5
+    async function warm(){
+      while(!disposed && !motion.matches && cursor<SHEETS){
+        const n=cursor++
+        try{
+          const response=await fetch(path(n),{signal:abort.signal,cache:'force-cache'})
+          await response.blob()
+        }catch{return}
+      }
+    }
+    const start=setTimeout(()=>{void warm();void warm()},1200)
     window.addEventListener('scroll',schedule,{passive:true})
     window.addEventListener('resize',resize)
     motion.addEventListener('change',resize)
     return ()=>{
       disposed=true
+      abort.abort()
+      clearTimeout(start)
       clearTimeout(timeout)
       cancelAnimationFrame(raf)
-      modal.removeEventListener('close',playback)
-      document.removeEventListener('visibilitychange',playback)
       window.removeEventListener('scroll',schedule)
       window.removeEventListener('resize',resize)
       motion.removeEventListener('change',resize)
     }
-  },[paused])
+  },[])
 
-  function watch() {
-    reel.current!.pause()
-    viewer.current!.showModal()
-    film.current!.play().catch(() => { /* Native controls remain available. */ })
-  }
-
-  return (
-    <div id="villa" ref={section} className="tour">
-      <section className="tour-stage">
-        <video ref={reel} src="./assets/coast.mp4" poster="./assets/coast.jpg" muted loop playsInline preload="auto" aria-label="Cemagi villa and coastline"/>
-        <canvas ref={canvas} className="scrub" aria-label="Scroll through the villa to the coast"/>
-        <div className="shade"/>
-        <div className="preload" ref={loader}><span>K Club Cemagi</span><div/><output>0%</output></div>
-        <div className="tour-intro" ref={intro}>
-          <span className="place">Bali, Indonesia</span>
-          <h1>K Club<br/>Cemagi</h1>
-          <p>Private pool villas from $399,000</p>
-          <button className="glass film-play" onClick={watch}>
-            <svg aria-hidden="true" width="13" height="14" viewBox="0 0 13 14"><path fill="currentColor" d="M2 1v12l10-6z"/></svg>
-            Watch film
-          </button>
-          <button className="glass pause-bg" aria-label={paused?'Play background':'Pause background'} onClick={()=>setPaused(!paused)}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d={paused?'M3 1L14 8 3 15Z':'M3 2h3v12H3zM10 2h3v12h-3z'}/></svg>
-          </button>
-        </div>
-        <button ref={hint} className="cue" onClick={()=>window.scrollTo({top:section.current!.offsetHeight*.12,behavior:'smooth'})}>
-          Scroll to begin
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="animate-bounce" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6" stroke="currentColor" strokeWidth="1.5"/></svg>
-        </button>
-        <div className="interior" ref={middle}><span className="place">Inside the villa</span></div>
-        <div className="arrival" ref={arrival}><span>Bali, Indonesia</span><h2>Cemagi</h2></div>
-      </section>
-      <dialog ref={viewer} aria-label="Cemagi film" className="full-film"
-        onClose={()=>film.current!.pause()}>
-        <video ref={film} controls playsInline preload="none" src="./assets/cemagi.mp4"/>
-        <button className="glass close-gallery" aria-label="Close film" onClick={()=>viewer.current!.close()}>×</button>
-      </dialog>
-    </div>
-  )
+  return <div id="villa" ref={section} className="tour">
+    <section className="tour-stage">
+      <canvas ref={canvas} className="scrub" aria-label="Walk from the entrance to the villa pool"/>
+      <div className="shade"/>
+      <div className="preload" ref={loader}><span>K Club Cemagi</span><div/><output>0%</output></div>
+      <div className="tour-intro" ref={intro}>
+        <span className="place">Bali, Indonesia</span>
+        <h1>K Club<br/>Cemagi</h1>
+        <p>Private pool villas from $399,000</p>
+      </div>
+      <button ref={cue} className="cue" onClick={()=>window.scrollTo({top:section.current!.offsetHeight*.12,behavior:'smooth'})}>
+        Scroll to begin
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="animate-bounce" aria-hidden="true"><path d="M3.5 6l4.5 4.5L12.5 6" stroke="currentColor" strokeWidth="1.5"/></svg>
+      </button>
+    </section>
+  </div>
 }
 
