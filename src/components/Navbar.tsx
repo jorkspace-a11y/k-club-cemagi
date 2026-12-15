@@ -16,7 +16,7 @@ export default function Navbar() {
     return () => observer.disconnect()
   }, [])
   return (
-    <header className="fixed top-0 left-0 right-0 z-50">
+    <header data-comparing={comparing} className="fixed top-0 left-0 right-0 z-50">
       <div className="absolute inset-0 h-24 bg-gradient-to-b from-black/40 to-transparent pointer-events-none" />
       <nav
         className="animate-fade-down relative flex items-center justify-between px-6 md:px-10 py-6"
@@ -49,3 +49,4 @@ export default function Navbar() {
     </header>
   )
 }
+

@@ -13,6 +13,7 @@ const photo = (v:Villa, i:number) => './assets/unit'+v.id+'-'+v.photos[i]+'.jpg'
 export default function Closing(){
   const dialog = useRef<HTMLDialogElement>(null)
   const [selected,setSelected] = useState(villas[0])
+  const [preview,setPreview]=useState(villas[0])
   const [index,setIndex] = useState(0)
   const move = (step:number) => setIndex(i=>(i+step+4)%4)
   const start = useRef(0)
@@ -26,27 +27,31 @@ export default function Closing(){
   }
   return <section id="compare" aria-labelledby="compare-title">
     <div className="inventory">
-      <div className="inventory-title"><h2 id="compare-title">Compare villas</h2><span>Freehold · Hak Milik</span></div>
+      <div className="profile">
+        <h2 id="compare-title">The villas</h2>
+        <button className="cover-photo" onClick={()=>open(preview)} aria-label={'View Villa '+preview.id+' photos'}>
+          <img src={photo(preview,0)} alt={'Villa '+preview.id} loading="lazy"/>
+          <span>Villa {preview.id} &nbsp; / &nbsp; View photos ↗</span>
+        </button>
+      </div>
       <div className="properties">
-        {villas.map(v=><article key={v.id}>
-          <button className="cover-photo" aria-label={'View Villa '+v.id+' photos'} onClick={()=>open(v)}>
-            <img src={photo(v,0)} alt="" loading="lazy"/>
-            <span className="glass" aria-hidden="true">
-              <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 20 20"><path d="M3 8V3h5m4 0h5v5M3 12v5h5m4 0h5v-5"/></svg>
-            </span>
+        <div className="tenure">Freehold · Hak Milik</div>
+        {villas.map(v=><article key={v.id} onMouseEnter={()=>setPreview(v)} onFocus={()=>setPreview(v)}>
+          <button onClick={()=>open(v)} aria-label={'Open Villa '+v.id+' gallery'}>
+            <span>Villa {v.id} <i aria-hidden="true">↗</i></span>
+            <span>{v.price}</span>
           </button>
-          <div className="property-title"><h3>Villa {v.id}</h3><span>{v.price}</span></div>
-          <dl>
-            <div><dt>Bedrooms</dt><dd>{v.beds}</dd></div>
-            <div><dt>Bathrooms</dt><dd>{v.baths}</dd></div>
-            <div><dt>Building</dt><dd>{v.build} m²</dd></div>
-            <div><dt>Land</dt><dd>{v.land} m²</dd></div>
-          </dl>
-          <a className="file" href={'./assets/'+v.id+'.pdf'} download={'K-Club-Cemagi-'+v.id+'.pdf'} aria-label={'Download Villa '+v.id+' brochure'}>Brochure <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M8 1v10m-4-4 4 4 4-4M2 12v2h12v-2"/></svg></a>
+          <div className="facts"><span>{v.beds} bedrooms &nbsp;·&nbsp; {v.baths} bathrooms</span>
+          <span>{v.build} m² building &nbsp;·&nbsp; {v.land} m² land</span>
+          <a href={'./assets/'+v.id+'.pdf'} download={'Cemagi-'+v.id+'.pdf'} aria-label={'Download Villa '+v.id+' brochure'}>Brochure ↓</a></div>
         </article>)}
       </div>
-      <footer><a href="https://www.google.com/maps/search/?api=1&query=Cemagi+Beach+Bali" target="_blank" rel="noopener">Cemagi Beach ↗</a><a href="#villa">Back to top ↑</a></footer>
     </div>
+    <footer>
+      <div><span>K Club Cemagi</span><a href="#villa">Back to top ↑</a></div>
+      <div><a href="https://www.google.com/maps/search/?api=1&query=Cemagi+Beach+Bali" target="_blank" rel="noopener">Cemagi Beach, Bali ↗</a>
+      <div className="downloads">{villas.map(v=><a key={v.id} href={'./assets/'+v.id+'.pdf'}>Villa {v.id}</a>)}</div></div>
+    </footer>
     <dialog ref={dialog} aria-label={'Villa '+selected.id+' photos'} onKeyDown={e=>{
       if(e.key==='ArrowLeft')move(-1)
       if(e.key==='ArrowRight')move(1)

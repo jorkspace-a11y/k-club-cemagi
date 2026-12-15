@@ -1,246 +1,322 @@
-import { useEffect, useRef } from 'react'
-import { turn } from '../motion'
+import { useEffect, useRef, useState } from 'react'
 
-const COUNT = 265
-const SHEETS = Math.ceil(COUNT/9)
-const path = (sheet:number) => './assets/walk/'+String(sheet+1).padStart(2,'0')+'.jpg'
+const FRAME_COUNT = 534
+const SCROLL_LENGTH_VH = 700 // total scroll distance for the whole sequence
+const INTRO_FADE_END = 0.035 // intro copy is gone by this progress
+const MID_BEAT_CENTER = 300 / (FRAME_COUNT - 1) // frame 300 = the moment the camera enters the villa
+const MID_BEAT_WIDTH = 0.045
+const ARRIVAL_START = 0.94 // final "Private pool" beat
 
-// Give the fast pan more scroll distance. Median filtering rejects moving foreground details.
-const shifts = Array.from({length:COUNT},(_,i)=>{
-  const samples=turn.slice(Math.max(0,i-96),Math.max(0,i-93))
-  return [0,1].map(axis=>samples.length===3 ? samples.map(p=>p[axis]).sort((a,b)=>a-b)[1] : 0)
-})
-const stops=[0]
-for(let i=1;i<COUNT;i++) stops.push(stops[i-1]+1+Math.abs(shifts[i-1][0])/12)
-const length=stops[COUNT-1]
+const packCount = 16
 
-export default function Scrollymation(){
-  const section=useRef<HTMLDivElement>(null)
-  const canvas=useRef<HTMLCanvasElement>(null)
-  const intro=useRef<HTMLDivElement>(null)
-  const slider=useRef<HTMLInputElement>(null)
-  const step=useRef<(amount:number)=>void>(()=>{})
-  const action=useRef<HTMLButtonElement>(null)
-  const back=useRef<HTMLButtonElement>(null)
-  const loader=useRef<HTMLDivElement>(null)
+function ramp(x: number, a: number, b: number) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+// A symmetric bump that rises then falls back to 0 — for the brief mid-scroll label.
+function bump(x: number, center: number, width: number) {
+  const t = Math.abs(x - center) / width
+  return t >= 1 ? 0 : 1 - t * t * (3 - 2 * t)
+}
 
-  useEffect(()=>{
-    const container=section.current!
-    const screen=canvas.current!
-    const ctx=screen.getContext('2d',{alpha:false})!
-    const motion=matchMedia('(prefers-reduced-motion: reduce)')
-    const abort=new AbortController()
-    const images=new Map<number,HTMLImageElement>()
-    const ready=new Set<number>()
-    let raf=0, last=0, position=0, painted=-1
-    let sw=0,sh=0, loaded=0, disposed=false
-    const preload=loader.current!
-    const track=slider.current!
-    const stage=screen.parentElement!
-    const preview=new Image()
-    preview.onload=schedule
-    preview.src='./assets/preview.jpg'
-    let manual=0, dragging=false, origin=0, x=0, y=0, moved=false, quick=false
-    const clamp=(v:number)=>Math.max(0,Math.min(1,v))
-    const distance=()=>Math.max(1,container.offsetHeight-screen.clientHeight)
-    const current=()=>motion.matches?manual:clamp(-container.getBoundingClientRect().top/distance())
-    function seek(value:number, animate=false){
-      manual=clamp(value)
-      if(!motion.matches) window.scrollTo({top:container.offsetTop+manual*distance(),behavior:animate?'smooth':'instant'})
-      schedule()
+export default function Scrollymation() {
+  const sectionRef = useRef<HTMLDivElement>(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const introRef = useRef<HTMLDivElement>(null)
+  const hintRef = useRef<HTMLDivElement>(null)
+  const midRef = useRef<HTMLDivElement>(null)
+  const arrivalRef = useRef<HTMLDivElement>(null)
+
+  const imagesRef = useRef<HTMLImageElement[]>([])
+  const drawnFrameRef = useRef(-1)
+  const tickingRef = useRef(false)
+  const loadedCountRef = useRef(0)
+
+  const [progressPct, setProgressPct] = useState(0)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    const section = sectionRef.current
+    const canvas = canvasRef.current
+    if (!section || !canvas) return
+    const ctx = canvas.getContext('2d')!
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'medium'
+
+    let destRect = { dx: 0, dy: 0, dw: 0, dh: 0 }
+    let disposed = false
+
+    function computeRect() {
+      const w = canvas!.clientWidth
+      const h = canvas!.clientHeight
+      const img = imagesRef.current[0]
+      const ir = img && img.naturalWidth ? img.naturalWidth / img.naturalHeight : 16 / 9
+      const cr = w / h
+      if (cr > ir) destRect = { dw: w, dh: w / ir, dx: 0, dy: (h - w / ir) / 2 }
+      else destRect = { dh: h, dw: h * ir, dy: 0, dx: (w - h * ir) / 2 }
     }
-    const steps=[0,.21,.48,.72,1]
-    step.current=(amount)=>{
-      const at=current()
-      if(amount>0 && at>.99){
-        document.getElementById('compare')?.scrollIntoView({behavior:motion.matches?'instant':'smooth'})
-        return
+
+    function drawFrame(index: number) {
+      let nearest = index
+      for (let delta=0;delta<FRAME_COUNT;delta++) {
+        if(imagesRef.current[index-delta]?.naturalWidth){nearest=index-delta;break}
+        if(imagesRef.current[index+delta]?.naturalWidth){nearest=index+delta;break}
       }
-      const next=amount>0?steps.find(v=>v>at+.01):[...steps].reverse().find(v=>v<at-.01)
-      seek(next??0,true)
+      const img = imagesRef.current[nearest]
+      if (!img || !img.complete || img.naturalWidth === 0) return
+      drawnFrameRef.current = nearest
+      canvas!.dataset.frame = String(nearest)
+      const { dx, dy, dw, dh } = destRect
+      ctx.clearRect(0, 0, canvas!.clientWidth, canvas!.clientHeight)
+      const pan = ramp(nearest, 340, 533)
+      ctx.drawImage(img, dx*(1+pan*.74), dy, dw, dh)
     }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25)
+      const w = window.innerWidth
+      const h = window.innerHeight
+      canvas!.width = Math.round(w * dpr)
+      canvas!.height = Math.round(h * dpr)
+      canvas!.style.width = w + 'px'
+      canvas!.style.height = h + 'px'
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'medium'
+      computeRect()
+      drawFrame(Math.max(0, drawnFrameRef.current))
+    }
+
+    function syncText(progress: number) {
+      if (introRef.current) {
+        const fade = 1 - Math.min(1, progress / INTRO_FADE_END)
+        introRef.current.style.opacity = String(fade)
+        introRef.current.style.transform = `translateY(${(1 - fade) * -20}px)`
+        introRef.current.style.pointerEvents = progress > INTRO_FADE_END ? 'none' : 'auto'
+      }
+      if (hintRef.current) {
+        hintRef.current.style.opacity = String(1 - Math.min(1, progress / 0.015))
+      }
+      if (midRef.current) {
+        midRef.current.style.opacity = String(bump(progress, MID_BEAT_CENTER, MID_BEAT_WIDTH))
+      }
+      if (arrivalRef.current) {
+        arrivalRef.current.style.opacity = String(ramp(progress, ARRIVAL_START, 1))
+      }
+    }
+
+    function update() {
+      tickingRef.current = false
+      const rect = section!.getBoundingClientRect()
+      const total = rect.height - window.innerHeight
+      const progress = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : total > 0 ? Math.min(1, Math.max(0, -rect.top / total)) : 0
+
+      const frame = Math.min(FRAME_COUNT - 1, Math.round(progress * (FRAME_COUNT - 1)))
+      if (frame !== drawnFrameRef.current) drawFrame(frame)
+      syncText(progress)
+    }
+
+    function onScroll() {
+      if (tickingRef.current) return
+      tickingRef.current = true
+      requestAnimationFrame(update)
+    }
+
+    // Interleave the JPEGs so the first download covers the entire walk.
+    // Then fill the intervals without waiting for hundreds of separate HTTP requests.
+    const abort = new AbortController()
+    const urls:string[] = []
+    const motion = matchMedia('(prefers-reduced-motion: reduce)')
+    const images:HTMLImageElement[] = []
+    imagesRef.current=images
+    let revealed=false
+    function reveal(){
+      if(disposed || revealed)return
+      revealed=true
+      resize()
+      update()
+      setProgressPct(100)
+      setReady(true)
+    }
+    async function load(id:number){
+      const response=await fetch('./assets/house-tour/'+id+'.bin',{signal:abort.signal})
+      if(!response.ok)throw Error('Tour download failed')
+      const bytes=await response.arrayBuffer()
+      if(disposed)return
+      const view=new DataView(bytes)
+      let index=id
+      const jobs:Promise<void>[]=[]
+      for(let p=0;p<bytes.byteLength;index+=packCount){
+        const size=view.getUint32(p,true)
+        p+=4
+        const img=new Image()
+        const url=URL.createObjectURL(new Blob([new Uint8Array(bytes,p,size)],{type:'image/jpeg'}))
+        urls.push(url)
+        images[index]=img
+        img.src=url
+        p+=size
+        jobs.push(img.decode().then(()=>{
+          if(disposed)return
+          loadedCountRef.current++
+          if(!revealed)setProgressPct(Math.min(99,Math.round(loadedCountRef.current/34*100)))
+        }))
+      }
+      await Promise.allSettled(jobs)
+      if(!disposed) { reveal();onScroll() }
+    }
+    const queue=[0,8,4,12,2,6,10,14,1,3,5,7,9,11,13,15]
+    async function worker(){
+      while(!disposed && queue.length){
+        const id=queue.shift()!
+        try{await load(id)}catch{
+          if(disposed)return
+          try{await load(id)}catch{continue}
+        }
+        if(motion.matches)break
+      }
+      if(!disposed&&!revealed) {
+        const still=new Image()
+        still.onload=()=>{images[0]=still;reveal()}
+        still.src='./assets/unit3-0.jpg'
+      }
+    }
+    const begin=setTimeout(()=>{void worker();void worker();void worker()},0)
+    let dragging=false, startX=0, startY=0, origin=0
     function down(e:PointerEvent){
-      if(!e.isPrimary || e.button!==0 || (e.target as Element).closest('button,input,a,.walk-controls'))return
-      origin=current();x=e.clientX;y=e.clientY;moved=false;dragging=true
-      stage.setPointerCapture(e.pointerId)
-      stage.classList.add('dragging')
+      if(!e.isPrimary || e.button!==0 || (e.target as Element).closest('button,a'))return
+      dragging=true;startX=e.clientX;startY=e.clientY;origin=scrollY
+      section!.setPointerCapture(e.pointerId)
     }
     function move(e:PointerEvent){
-      if(!dragging || !stage.hasPointerCapture(e.pointerId))return
-      const dx=x-e.clientX,dy=y-e.clientY
-      if(!moved && Math.hypot(dx,dy)<5)return
-      moved=true
-      seek(origin+(Math.abs(dx)>Math.abs(dy)?dx/stage.clientWidth:dy/stage.clientHeight)*1.25)
+      if(!dragging||!section!.hasPointerCapture(e.pointerId))return
+      const dx=startX-e.clientX,dy=startY-e.clientY
+      const ratio=Math.abs(dx)>Math.abs(dy)?dx/innerWidth:dy/innerHeight
+      window.scrollTo(0,Math.max(0,Math.min(section!.offsetHeight-innerHeight,origin+ratio*innerHeight*4)))
     }
-    function up(e:PointerEvent){
-      if(!dragging || !e.isPrimary)return
-      dragging=false
-      stage.classList.remove('dragging')
-      if(!moved && e.type==='pointerup')step.current(e.clientX<stage.clientWidth*.25 && origin>.01?-1:1)
-    }
-    function input(){seek(Number(track.value)/1000)}
-    function key(e:KeyboardEvent){
-      if(document.querySelector('dialog[open]') || container.getBoundingClientRect().bottom<screen.clientHeight-2)return
-      if(e.key==='ArrowRight' || e.key==='ArrowLeft'){
-        e.preventDefault()
-        step.current(e.key==='ArrowRight'?1:-1)
-      }
-    }
-    stage.addEventListener('pointerdown',down)
-    stage.addEventListener('pointermove',move)
-    stage.addEventListener('pointerup',up)
-    stage.addEventListener('pointercancel',up)
-    track.addEventListener('input',input)
-    window.addEventListener('keydown',key)
+    function up(){dragging=false}
+    section.addEventListener('pointerdown',down)
+    section.addEventListener('pointermove',move)
+    section.addEventListener('pointerup',up)
+    section.addEventListener('pointercancel',up)
+    window.addEventListener('resize', resize)
+    window.addEventListener('scroll', onScroll, { passive: true })
 
-
-    function schedule(){
-      if(!raf && !disposed)raf=requestAnimationFrame(update)
-    }
-
-    // Keep the compressed photos in the browser cache. Decode a short window either side.
-    function request(n:number){
-      if(n<0 || n>=SHEETS || images.has(n))return
-      const img=new Image()
-      images.set(n,img)
-      img.decoding='async'
-      img.src=path(n)
-      img.decode().then(()=>{
-        if(disposed || images.get(n)!==img)return
-        ready.add(n)
-        if(n<4 && preload.style.opacity!=='0'){
-          const percent=Math.min(100,++loaded*25)+'%'
-          preload.style.setProperty('--load',percent)
-          preload.querySelector('output')!.value=percent
-        }
-        schedule()
-      }).catch(()=>{
-        if(!disposed && images.get(n)===img)images.delete(n)
-      })
-    }
-
-    function paint(index:number, offset:number, alpha:number){
-      const img=images.get(Math.floor(index/9))!
-      const delta=shifts[Math.floor(position)]
-      // On portrait screens continue turning toward the water past the doorway.
-      const pan=Math.min(1,Math.max(0,(position-148)/116))
-      const focus=Math.max(0,1016-sw)*.39*pan*pan*(3-2*pan)
-      const x=index%3*1152+(1152-sw)/2+focus-delta[0]*offset
-      const y=Math.floor(index%9/3)*648+(648-sh)/2-delta[1]*offset
-      ctx.globalAlpha=alpha
-      ctx.drawImage(img,x,y,sw,sh,0,0,screen.width,screen.height)
-    }
-
-    function update(now:number){
-      raf=0
-      const rect=container.getBoundingClientRect()
-      const progress=current()
-      track.value=String(Math.round(progress*1000))
-      track.style.setProperty('--at',progress*100+'%')
-      track.setAttribute('aria-valuetext',Math.round(progress*100)+'%')
-      back.current!.disabled=progress<=.01
-      const label=progress>.99?'Compare villas':progress<.01?'Open gate':progress<.2?'Enter':'Forward'
-      if(action.current!.textContent!==label)action.current!.textContent=label
-      const time=progress*length
-      const hi=stops.findIndex(p=>p>=time)
-      const goal=hi<=0?0:hi-1+(time-stops[hi-1])/(stops[hi]-stops[hi-1])
-      const dt=last?Math.min(35,now-last):16
-      last=now
-      const distance=goal-position
-      const next=dragging || motion.matches || Math.abs(distance)<.03 || rect.bottom<=0 ? goal :
-        position+distance*(1-Math.exp(-dt/88))
-      const i=Math.floor(next),j=Math.ceil(next),id=Math.floor(i/9)
-      const dir=distance>=0?1:-1
-      for(const d of [0,1,-1,2*dir,3*dir,4*dir])request(id+d)
-      for(const k of images.keys())if(Math.abs(k-id)>4){images.delete(k);ready.delete(k)}
-      const full=ready.has(id)&&ready.has(Math.floor(j/9))
-      if(!full&&!preview.naturalWidth)return
-      if(full || preview.naturalWidth || motion.matches)preload.style.opacity='0'
-      if(!full){
-        const slot=Math.min(88,Math.round(next/3))
-        ctx.globalAlpha=1
-        ctx.drawImage(preview,slot%10*320+(320-sw/3.6)/2,Math.floor(slot/10)*180+(180-sh/3.6)/2,sw/3.6,sh/3.6,0,0,screen.width,screen.height)
-        painted=-1
-        position=next
-        quick=true
-      }else if(next!==painted || quick){
-        quick=false
-        position=next
-        const fraction=next-i
-        paint(i,fraction,1)
-        if(j!==i)paint(j,fraction-1,fraction)
-        ctx.globalAlpha=1
-        painted=position
-        screen.dataset.frame=position.toFixed(2)
-      }
-      const opacity=Math.max(0,1-progress/.045)
-      intro.current!.style.opacity=String(opacity)
-      intro.current!.style.transform='translateY('+(-20*(1-opacity))+'px)'
-      intro.current!.inert=opacity<.1
-      if(position!==goal)schedule()
-    }
-    function resize(){
-      const dpr=Math.min(devicePixelRatio,1.25)
-      screen.width=Math.round(screen.clientWidth*dpr)
-      screen.height=Math.round(screen.clientHeight*dpr)
-      // Leave enough overscan to compensate for the camera pan between frames.
-      const scale=Math.max(screen.width/1016,screen.height/624)
-      sw=screen.width/scale
-      sh=screen.height/scale
-      ctx.imageSmoothingQuality='medium'
-      painted=-1
-      schedule()
-    }
-    if(location.hash==='#compare')preload.style.opacity='0'
-    const timeout=setTimeout(()=>{preload.style.opacity='0'},5000)
-    resize()
-    let cursor=5
-    async function warm(){
-      while(!disposed && !motion.matches && cursor<SHEETS){
-        const n=cursor++
-        try{
-          const response=await fetch(path(n),{signal:abort.signal,cache:'force-cache'})
-          await response.blob()
-        }catch{return}
-      }
-    }
-    const start=setTimeout(()=>{void warm();void warm()},1200)
-    window.addEventListener('scroll',schedule,{passive:true})
-    window.addEventListener('resize',resize)
-    motion.addEventListener('change',resize)
-    return ()=>{
-      disposed=true
-      stage.removeEventListener('pointerdown',down)
-      stage.removeEventListener('pointermove',move)
-      stage.removeEventListener('pointerup',up)
-      stage.removeEventListener('pointercancel',up)
-      track.removeEventListener('input',input)
-      window.removeEventListener('keydown',key)
+    return () => {
+      disposed = true
+      clearTimeout(begin)
       abort.abort()
-      clearTimeout(start)
-      clearTimeout(timeout)
-      cancelAnimationFrame(raf)
-      window.removeEventListener('scroll',schedule)
-      window.removeEventListener('resize',resize)
-      motion.removeEventListener('change',resize)
+      urls.forEach(url=>URL.revokeObjectURL(url))
+      section.removeEventListener('pointerdown',down)
+      section.removeEventListener('pointermove',move)
+      section.removeEventListener('pointerup',up)
+      section.removeEventListener('pointercancel',up)
+      window.removeEventListener('resize', resize)
+      window.removeEventListener('scroll', onScroll)
     }
-  },[])
+  }, [])
 
-  return <div id="villa" ref={section} className="tour">
-    <section className="tour-stage">
-      <canvas ref={canvas} className="scrub" aria-label="Walk from the entrance to the villa pool"/>
-      <div className="shade"/>
-      <div className="preload" ref={loader}><span>K Club Cemagi</span><div/><output>0%</output></div>
-      <div className="tour-intro" ref={intro}>
-        <span className="place">Bali, Indonesia</span>
-        <h1>K Club<br/>Cemagi</h1>
-        <p>Private pool villas from $399,000</p>
-      </div>
-      <div className="walk-controls">
-        <button className="glass" ref={back} aria-label="Previous view" onClick={()=>step.current(-1)}>←</button>
-        <input ref={slider} aria-label="Villa walkthrough" type="range" min="0" max="1000" defaultValue="0"/>
-        <button className="glass advance" onClick={()=>step.current(1)}><span ref={action}>Open gate</span> →</button>
-      </div>
-    </section>
-  </div>
+  return (
+    <div ref={sectionRef} id="villa" className="relative w-full walk" style={{ height: `${SCROLL_LENGTH_VH}vh` }}>
+      <section className="sticky top-0 h-screen w-full overflow-hidden bg-[#0a0a08]">
+        {/* Preloader */}
+        <div
+          className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-5 bg-[#0a0a08] transition-opacity duration-700"
+          style={{ opacity: ready ? 0 : 1, pointerEvents: ready ? 'none' : 'auto' }}
+        >
+          <span
+            className="text-white/85 text-[15px] tracking-[0.06em]"
+            style={{ fontFamily: 'var(--font-display)', fontWeight: 500 }}
+          >
+            K Club Cemagi
+          </span>
+          <div className="w-52 h-[2px] rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.12)' }}>
+            <div
+              className="h-full rounded-full"
+              style={{ width: `${progressPct}%`, background: '#e7d9b8', transition: 'width 0.15s ease' }}
+            />
+          </div>
+          <span className="text-white/40 text-[12px] tabular-nums">{progressPct}%</span>
+        </div>
+
+        {/* Scroll-scrubbed frame sequence */}
+        <canvas
+          ref={canvasRef}
+          className="absolute inset-0 w-full h-full block transition-opacity duration-700"
+          style={{ opacity: ready ? 1 : 0 }}
+        />
+
+        {/* Legibility scrims */}
+        <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-black/45 via-transparent to-black/55" />
+
+        {/* Intro copy */}
+        <div
+          ref={introRef}
+          className="intro-copy relative z-10 h-full flex flex-col justify-center px-6 md:px-12 lg:px-16"
+          style={{ transition: 'opacity 0.4s ease, transform 0.4s ease' }}
+        >
+          <div className="max-w-lg">
+            <span
+              className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] tracking-[0.2em] uppercase text-white/75"
+              style={{ background: 'rgba(20,20,16,0.55)', border: '1px solid rgba(255,255,255,0.12)', fontWeight: 500 }}
+            >
+              Cemagi, Bali
+            </span>
+            <h1
+              className="mt-6 text-[clamp(2.3rem,5.4vw,3.75rem)] leading-[1.07] tracking-[-0.02em] text-white"
+              style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}
+            >
+              K Club
+              <br />
+              Cemagi
+            </h1>
+            <p className="mt-5 text-white/70 text-[15px] md:text-[16.5px] leading-[1.72] max-w-md" style={{ fontWeight: 400 }}>
+              Two and three-bedroom villas from $399,000.
+            </p>
+          </div>
+        </div>
+
+        {/* Scroll hint */}
+        <div
+          ref={hintRef}
+          className="absolute bottom-8 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2 pointer-events-none"
+        >
+          <span className="text-white/55 text-[11px] tracking-[0.22em] uppercase">Scroll to begin</span>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="text-white/50 animate-bounce">
+            <path d="M3.5 6l4.5 4.5L12.5 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </div>
+
+        {/* Mid beat — appears as the camera crosses the threshold into the villa */}
+        <div
+          ref={midRef}
+          className="absolute inset-x-0 bottom-14 z-10 flex justify-center pointer-events-none"
+          style={{ opacity: 0 }}
+        >
+          <span
+            className="text-white text-[13px] tracking-[0.28em] uppercase px-4 py-2 rounded-full"
+            style={{ background: 'rgba(10,10,8,0.5)', border: '1px solid rgba(255,255,255,0.14)', fontWeight: 500 }}
+          >
+            Courtyard
+          </span>
+        </div>
+
+        {/* Arrival beat — the final poolside reveal */}
+        <div
+          ref={arrivalRef}
+          className="absolute inset-0 z-20 flex flex-col items-center justify-end text-center px-6 pb-20 pointer-events-none"
+          style={{ opacity: 0 }}
+        >
+          <span className="text-[11px] tracking-[0.4em] uppercase text-white/70" style={{ fontWeight: 500 }}>
+            K Club Cemagi
+          </span>
+          <h2
+            className="mt-4 text-white text-[clamp(2.2rem,5.4vw,3.6rem)] leading-[1.05]"
+            style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}
+          >
+            Private pool
+          </h2>
+        </div>
+      </section>
+    </div>
+  )
 }

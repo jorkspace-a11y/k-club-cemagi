@@ -1,7 +1,8 @@
 # K Club Cemagi
-
 [Live site](https://jorkspace-a11y.github.io/k-club-cemagi/)
 
-The canvas uses consecutive source frames 406 through 670 of the Cemagi teaser. Each JPEG in docs/assets/walk has up to nine frames in reading order. The client compensates for the camera pan using measured displacements in src/motion.ts. Scrolling controls the entire shot.
+The House canvas maps 700vh to 534 positions. JPEGs are interpolated from frames 406 through 670 of the original Cemagi teaser. The first downloads cover the entire shot. Subsequent downloads fill the intervals.
 
-Run npm ci, npm run build and npm run preview. Keep docs/assets and the villas.html redirect. GitHub Pages publishes main /docs.
+Each file in docs/assets/house-tour holds a sequence of JPEGs prefixed with their byte length as a 32-bit little-endian unsigned integer. Pack n contains frames n, n+16, n+32 and so on.
+
+Run npm ci, npm run build and npm run preview. Preserve docs/assets and the villas.html redirect. GitHub Pages publishes main /docs.
