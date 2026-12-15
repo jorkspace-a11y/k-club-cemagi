@@ -1,7 +1,7 @@
 # K Club Cemagi
 
-[View the villa gallery](https://jorkspace-a11y.github.io/k-club-cemagi/)
+[Live site](https://jorkspace-a11y.github.io/k-club-cemagi/)
 
-Choose a villa and scroll through its photographs, use the thumbnails or press the left and right arrow keys. Compare villas lists the measurements, asking prices and original PDFs.
+The scrolling sequence from house.zip is illustrative and shows another property. The [villa gallery](https://jorkspace-a11y.github.io/k-club-cemagi/villas.html) and PDFs contain the Cemagi photos and prices.
 
-Run `npm ci` and `npm run build`. Preview with `npm run preview`. The photos and brochures live in `docs/assets`. Commit the updated `docs` build to main for GitHub Pages.
+Run npm ci, npm run build and npm run preview. The GitHub Pages source is main /docs. Keep docs/frames, docs/assets, docs/villas.html and its existing bundle files when building. The gallery source is in the first Git revision.
