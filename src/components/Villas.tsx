@@ -53,7 +53,7 @@ export default function Villas(){
         if(Math.abs(dx)>45)move(dx<0?1:-1)
       }}/>
       <button aria-label="Close gallery" className="glass close-gallery" onClick={()=>dialog.current?.close()}>×</button>
-      <div className="photo-nav"><button aria-label="Previous photo" className="glass" onClick={()=>move(-1)}>←</button><span aria-live="polite">Villa {selected.id}　{index+1} / 4</span><button aria-label="Next photo" className="glass" onClick={()=>move(1)}>→</button></div>
+      <div className="photo-nav"><button aria-label="Previous photo" className="glass" onClick={()=>move(-1)}>←</button><span aria-live="polite">Villa {selected.id}&#12288;{index+1} / 4</span><button aria-label="Next photo" className="glass" onClick={()=>move(1)}>→</button></div>
     </dialog>
   </section>
 }
