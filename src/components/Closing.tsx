@@ -45,7 +45,7 @@ export default function Closing(){
           <a className="file" href={'./assets/'+v.id+'.pdf'} download={'K-Club-Cemagi-'+v.id+'.pdf'} aria-label={'Download Villa '+v.id+' brochure'}>Brochure <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><path d="M8 1v10m-4-4 4 4 4-4M2 12v2h12v-2"/></svg></a>
         </article>)}
       </div>
-      <footer><a href="https://www.google.com/maps/search/?api=1&query=Cemagi+Beach+Bali" target="_blank" rel="noopener">Cemagi Beach · 5 min walk ↗</a><a href="#villa">Back to top ↑</a></footer>
+      <footer><a href="https://www.google.com/maps/search/?api=1&query=Cemagi+Beach+Bali" target="_blank" rel="noopener">Cemagi Beach ↗</a><a href="#villa">Back to top ↑</a></footer>
     </div>
     <dialog ref={dialog} aria-label={'Villa '+selected.id+' photos'} onKeyDown={e=>{
       if(e.key==='ArrowLeft')move(-1)
@@ -60,3 +60,4 @@ export default function Closing(){
     </dialog>
   </section>
 }
+

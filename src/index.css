@@ -105,3 +105,17 @@ nav{padding:16px}
 footer{font-size:13px}
 }
 @media(max-width:360px){#compare dl div{font-size:12px}nav .glass{padding:0 9px}nav{padding-inline:10px}}
+.tour{height:700svh}
+.tour-stage{position:sticky;top:0;height:100svh;overflow:hidden;background:#101311}
+.tour-stage>video{width:100%;height:100%;object-fit:cover;display:block}
+.tour-intro{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding:0 5vw;background:linear-gradient(90deg,#081511b8,transparent 72%),linear-gradient(transparent 75%,#06100c70)}
+.tour-intro h1{font:500 clamp(40px,5vw,78px)/1.08 var(--font-display);letter-spacing:-.03em}
+.tour-intro p{font-size:clamp(16px,1.35vw,21px);margin:14px 0 24px}
+.film-play{font:500 15px var(--font-sans);padding:0 22px;gap:10px;height:48px}
+.cue{position:absolute;bottom:30px;left:50%;transform:translateX(-50%);font-size:14px;white-space:nowrap}
+.full-film video{width:100%;height:100%;max-height:100dvh;object-fit:contain}
+@media(max-width:700px){
+.tour-intro{padding:0 6vw 15svh;justify-content:end;background:linear-gradient(transparent 28%,#08110fd9)}
+.tour-intro p{max-width:30ch}
+}
+@media(prefers-reduced-motion:reduce){.tour{height:100svh}.cue{display:none}}
