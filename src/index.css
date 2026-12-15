@@ -119,3 +119,8 @@ footer{font-size:13px}
 .tour-intro p{max-width:30ch}
 }
 @media(prefers-reduced-motion:reduce){.tour{height:100svh}.cue{display:none}}
+.scrub{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
+.tour-stage>video{position:absolute;inset:0}
+.pause-bg{position:absolute;right:5vw;bottom:22px}
+.cue{padding:10px;bottom:22px}
+@media(prefers-reduced-motion:reduce){.pause-bg{display:none}}

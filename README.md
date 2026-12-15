@@ -1,6 +1,6 @@
 # K Club Cemagi
-[Live tour](https://jorkspace-a11y.github.io/k-club-cemagi/)
+[Live site](https://jorkspace-a11y.github.io/k-club-cemagi/)
 
-The homepage scrubs a silent 12.9-second cut from the Cemagi teaser. Watch film opens the complete 38.9-second version. Compare villas links to the photos and PDF brochures.
+The opening loops a muted aerial behind the navigation. Scrolling draws 310 frames from the Cemagi teaser onto a canvas. Each JPEG in docs/assets/sequence contains nine frames in reading order except the last, which contains four. Watch film opens the full teaser.
 
-Run npm ci, npm run build and npm run preview. Use a server supporting HTTP range requests for playback. Keep docs/assets and the villas.html redirect. GitHub Pages publishes main /docs.
+Run npm ci, npm run build and npm run preview. Preserve docs/assets and the villas.html redirect. GitHub Pages publishes main /docs.
