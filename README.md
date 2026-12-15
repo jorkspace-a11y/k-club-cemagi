@@ -1,8 +1,7 @@
 # K Club Cemagi
-[Live site](https://jorkspace-a11y.github.io/k-club-cemagi/)
 
-The House canvas maps 700vh to 534 positions. JPEGs are interpolated from frames 406 through 670 of the original Cemagi teaser. The first downloads cover the entire shot. Subsequent downloads fill the intervals.
+[Tour](https://jorkspace-a11y.github.io/k-club-cemagi/) · [Comparison and brochures](https://jorkspace-a11y.github.io/k-club-cemagi/villas.html)
 
-Each file in docs/assets/house-tour holds a sequence of JPEGs prefixed with their byte length as a 32-bit little-endian unsigned integer. Pack n contains frames n, n+16, n+32 and so on.
+The homepage uses the House canvas, timing and closing layout with 534 JPEGs from the Cemagi teaser. The first 151 frames use a reversed coastal aerial, with a dissolve into the gate-to-pool shot. This is an edit of two shots.
 
-Run npm ci, npm run build and npm run preview. Preserve docs/assets and the villas.html redirect. GitHub Pages publishes main /docs.
+Run npm ci, npm run build and npm run preview. The Pages source is main /docs. Keep docs/assets for the brochures, villa images and logo.

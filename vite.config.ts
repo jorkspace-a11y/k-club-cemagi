@@ -4,7 +4,11 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   base: './',
-  publicDir: false,
-  build: { outDir: 'docs', assetsDir: 'bundle', emptyOutDir: false },
+  build: {
+    outDir: 'docs',
+    assetsDir: 'bundle',
+    emptyOutDir: false,
+    rollupOptions: { input: ['index.html', 'villas.html'] },
+  },
   plugins: [react(), tailwindcss()],
 })

@@ -1,5 +1,3 @@
-import { useState, useEffect } from 'react'
-
 const navLinks = [2, 3, 5, 7].map(id => ({
   label: 'Villa ' + id, href: './assets/' + id + '.pdf'
 }))
@@ -9,17 +7,11 @@ function Mark() {
 }
 
 export default function Navbar() {
-  const [comparing, setComparing] = useState(false)
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setComparing(entry.isIntersecting), { rootMargin: '0px 0px -45% 0px' })
-    observer.observe(document.getElementById('compare')!)
-    return () => observer.disconnect()
-  }, [])
   return (
-    <header data-comparing={comparing} className="fixed top-0 left-0 right-0 z-50">
+    <header className="fixed top-0 left-0 right-0 z-50">
       <div className="absolute inset-0 h-24 bg-gradient-to-b from-black/40 to-transparent pointer-events-none" />
       <nav
-        className="animate-fade-down relative flex items-center justify-between px-6 md:px-10 py-6"
+        className="animate-fade-down relative flex items-center justify-between px-4 md:px-10 py-6"
         style={{ animationDelay: '0.15s' }}
       >
         <a href="#villa" className="flex items-center gap-2.5 shrink-0">
@@ -44,9 +36,14 @@ export default function Navbar() {
           ))}
         </div>
 
-        <a href={comparing ? '#villa' : '#compare'} className="glass">{comparing ? 'Villa tour' : 'Compare villas'}</a>
+        <a
+          href="./villas.html"
+          className="inline-flex items-center px-4 md:px-5 py-2.5 rounded-full text-[13px] font-medium text-[#0a0a08] transition-all duration-200 hover:brightness-105"
+          style={{ background: '#e7d9b8' }}
+        >
+          Compare Villas
+        </a>
       </nav>
     </header>
   )
 }
-

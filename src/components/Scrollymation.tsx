@@ -5,9 +5,9 @@ const SCROLL_LENGTH_VH = 700 // total scroll distance for the whole sequence
 const INTRO_FADE_END = 0.035 // intro copy is gone by this progress
 const MID_BEAT_CENTER = 300 / (FRAME_COUNT - 1) // frame 300 = the moment the camera enters the villa
 const MID_BEAT_WIDTH = 0.045
-const ARRIVAL_START = 0.94 // final "Private pool" beat
+const ARRIVAL_START = 0.94 // final "K Club Cemagi" beat
 
-const packCount = 16
+const framePath = (i: number) => `./frames/frame-${String(i).padStart(4, '0')}.jpg`
 
 function ramp(x: number, a: number, b: number) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -57,19 +57,12 @@ export default function Scrollymation() {
     }
 
     function drawFrame(index: number) {
-      let nearest = index
-      for (let delta=0;delta<FRAME_COUNT;delta++) {
-        if(imagesRef.current[index-delta]?.naturalWidth){nearest=index-delta;break}
-        if(imagesRef.current[index+delta]?.naturalWidth){nearest=index+delta;break}
-      }
-      const img = imagesRef.current[nearest]
+      const img = imagesRef.current[index]
       if (!img || !img.complete || img.naturalWidth === 0) return
-      drawnFrameRef.current = nearest
-      canvas!.dataset.frame = String(nearest)
+      drawnFrameRef.current = index
       const { dx, dy, dw, dh } = destRect
       ctx.clearRect(0, 0, canvas!.clientWidth, canvas!.clientHeight)
-      const pan = ramp(nearest, 340, 533)
-      ctx.drawImage(img, dx*(1+pan*.74), dy, dw, dh)
+      ctx.drawImage(img, dx * (1 + .74 * ramp(index, 410, 533)), dy, dw, dh)
     }
 
     function resize() {
@@ -109,11 +102,15 @@ export default function Scrollymation() {
       tickingRef.current = false
       const rect = section!.getBoundingClientRect()
       const total = rect.height - window.innerHeight
-      const progress = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : total > 0 ? Math.min(1, Math.max(0, -rect.top / total)) : 0
+      const progress = total > 0 ? Math.min(1, Math.max(0, -rect.top / total)) : 0
 
       const frame = Math.min(FRAME_COUNT - 1, Math.round(progress * (FRAME_COUNT - 1)))
       if (frame !== drawnFrameRef.current) drawFrame(frame)
       syncText(progress)
+      // Clear the arrival title before it passes under the fixed navigation.
+      if (arrivalRef.current && rect.bottom < window.innerHeight) {
+        arrivalRef.current.style.opacity = String(ramp(rect.bottom, 260, 420))
+      }
     }
 
     function onScroll() {
@@ -122,101 +119,54 @@ export default function Scrollymation() {
       requestAnimationFrame(update)
     }
 
-    // Interleave the JPEGs so the first download covers the entire walk.
-    // Then fill the intervals without waiting for hundreds of separate HTTP requests.
-    const abort = new AbortController()
-    const urls:string[] = []
-    const motion = matchMedia('(prefers-reduced-motion: reduce)')
-    const images:HTMLImageElement[] = []
-    imagesRef.current=images
-    let revealed=false
-    function reveal(){
-      if(disposed || revealed)return
-      revealed=true
+    // ---- Preload every frame, decoding before reveal ----
+    const images: HTMLImageElement[] = new Array(FRAME_COUNT)
+    for (let i = 0; i < FRAME_COUNT; i++) {
+      const img = new Image()
+      img.decoding = 'async'
+      images[i] = img
+    }
+    imagesRef.current = images
+
+    const progressInterval = window.setInterval(() => {
+      setProgressPct(Math.round((loadedCountRef.current / FRAME_COUNT) * 100))
+    }, 80)
+
+    Promise.all(
+      images.map((img, k) => {
+        img.src = framePath(k + 1)
+        return img
+          .decode()
+          .catch(() => new Promise<void>((res) => {
+            if (img.complete && img.naturalWidth) return res()
+            img.onload = () => res()
+            img.onerror = () => res()
+            img.src = framePath(k + 1) + '?retry=1'
+          }))
+          .then(() => { loadedCountRef.current++ })
+      })
+    ).then(() => {
+      if (disposed) return
+      window.clearInterval(progressInterval)
+      setProgressPct(100)
       resize()
       update()
-      setProgressPct(100)
       setReady(true)
-    }
-    async function load(id:number){
-      const response=await fetch('./assets/house-tour/'+id+'.bin',{signal:abort.signal})
-      if(!response.ok)throw Error('Tour download failed')
-      const bytes=await response.arrayBuffer()
-      if(disposed)return
-      const view=new DataView(bytes)
-      let index=id
-      const jobs:Promise<void>[]=[]
-      for(let p=0;p<bytes.byteLength;index+=packCount){
-        const size=view.getUint32(p,true)
-        p+=4
-        const img=new Image()
-        const url=URL.createObjectURL(new Blob([new Uint8Array(bytes,p,size)],{type:'image/jpeg'}))
-        urls.push(url)
-        images[index]=img
-        img.src=url
-        p+=size
-        jobs.push(img.decode().then(()=>{
-          if(disposed)return
-          loadedCountRef.current++
-          if(!revealed)setProgressPct(Math.min(99,Math.round(loadedCountRef.current/34*100)))
-        }))
-      }
-      await Promise.allSettled(jobs)
-      if(!disposed) { reveal();onScroll() }
-    }
-    const queue=[0,8,4,12,2,6,10,14,1,3,5,7,9,11,13,15]
-    async function worker(){
-      while(!disposed && queue.length){
-        const id=queue.shift()!
-        try{await load(id)}catch{
-          if(disposed)return
-          try{await load(id)}catch{continue}
-        }
-        if(motion.matches)break
-      }
-      if(!disposed&&!revealed) {
-        const still=new Image()
-        still.onload=()=>{images[0]=still;reveal()}
-        still.src='./assets/unit3-0.jpg'
-      }
-    }
-    const begin=setTimeout(()=>{void worker();void worker();void worker()},0)
-    let dragging=false, startX=0, startY=0, origin=0
-    function down(e:PointerEvent){
-      if(!e.isPrimary || e.button!==0 || (e.target as Element).closest('button,a'))return
-      dragging=true;startX=e.clientX;startY=e.clientY;origin=scrollY
-      section!.setPointerCapture(e.pointerId)
-    }
-    function move(e:PointerEvent){
-      if(!dragging||!section!.hasPointerCapture(e.pointerId))return
-      const dx=startX-e.clientX,dy=startY-e.clientY
-      const ratio=Math.abs(dx)>Math.abs(dy)?dx/innerWidth:dy/innerHeight
-      window.scrollTo(0,Math.max(0,Math.min(section!.offsetHeight-innerHeight,origin+ratio*innerHeight*4)))
-    }
-    function up(){dragging=false}
-    section.addEventListener('pointerdown',down)
-    section.addEventListener('pointermove',move)
-    section.addEventListener('pointerup',up)
-    section.addEventListener('pointercancel',up)
+    })
+
     window.addEventListener('resize', resize)
     window.addEventListener('scroll', onScroll, { passive: true })
 
     return () => {
       disposed = true
-      clearTimeout(begin)
-      abort.abort()
-      urls.forEach(url=>URL.revokeObjectURL(url))
-      section.removeEventListener('pointerdown',down)
-      section.removeEventListener('pointermove',move)
-      section.removeEventListener('pointerup',up)
-      section.removeEventListener('pointercancel',up)
+      window.clearInterval(progressInterval)
       window.removeEventListener('resize', resize)
       window.removeEventListener('scroll', onScroll)
     }
   }, [])
 
   return (
-    <div ref={sectionRef} id="villa" className="relative w-full walk" style={{ height: `${SCROLL_LENGTH_VH}vh` }}>
+    <div ref={sectionRef} id="villa" className="relative w-full" style={{ height: `${SCROLL_LENGTH_VH}vh` }}>
       <section className="sticky top-0 h-screen w-full overflow-hidden bg-[#0a0a08]">
         {/* Preloader */}
         <div
@@ -227,7 +177,7 @@ export default function Scrollymation() {
             className="text-white/85 text-[15px] tracking-[0.06em]"
             style={{ fontFamily: 'var(--font-display)', fontWeight: 500 }}
           >
-            K Club Cemagi
+            Preparing the approach
           </span>
           <div className="w-52 h-[2px] rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.12)' }}>
             <div
@@ -251,7 +201,7 @@ export default function Scrollymation() {
         {/* Intro copy */}
         <div
           ref={introRef}
-          className="intro-copy relative z-10 h-full flex flex-col justify-center px-6 md:px-12 lg:px-16"
+          className="relative z-10 h-full flex flex-col justify-center px-6 md:px-12 lg:px-16 bg-gradient-to-r from-black/40 to-transparent"
           style={{ transition: 'opacity 0.4s ease, transform 0.4s ease' }}
         >
           <div className="max-w-lg">
@@ -265,12 +215,12 @@ export default function Scrollymation() {
               className="mt-6 text-[clamp(2.3rem,5.4vw,3.75rem)] leading-[1.07] tracking-[-0.02em] text-white"
               style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}
             >
-              K Club
+              K Club Cemagi
               <br />
-              Cemagi
+              Private Villas
             </h1>
             <p className="mt-5 text-white/70 text-[15px] md:text-[16.5px] leading-[1.72] max-w-md" style={{ fontWeight: 400 }}>
-              Two and three-bedroom villas from $399,000.
+              Two and three-bedroom villas with private pools in Cemagi, Bali. From $399,000.
             </p>
           </div>
         </div>
@@ -296,7 +246,7 @@ export default function Scrollymation() {
             className="text-white text-[13px] tracking-[0.28em] uppercase px-4 py-2 rounded-full"
             style={{ background: 'rgba(10,10,8,0.5)', border: '1px solid rgba(255,255,255,0.14)', fontWeight: 500 }}
           >
-            Courtyard
+            Step Inside
           </span>
         </div>
 
@@ -307,13 +257,13 @@ export default function Scrollymation() {
           style={{ opacity: 0 }}
         >
           <span className="text-[11px] tracking-[0.4em] uppercase text-white/70" style={{ fontWeight: 500 }}>
-            K Club Cemagi
+            You have arrived
           </span>
           <h2
             className="mt-4 text-white text-[clamp(2.2rem,5.4vw,3.6rem)] leading-[1.05]"
             style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}
           >
-            Private pool
+            K Club Cemagi
           </h2>
         </div>
       </section>
