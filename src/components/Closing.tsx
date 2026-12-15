@@ -1,44 +1,62 @@
-export default function Closing() {
-  return (
-    <section id="contact" className="relative w-full py-28 md:py-36 px-6 bg-[#0a0a08]">
-      <div className="max-w-2xl mx-auto text-center">
-        <span
-          className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] tracking-[0.2em] uppercase text-white/60"
-          style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', fontWeight: 500 }}
-        >
-          Freehold · Hak Milik
-        </span>
+import { useRef, useState } from 'react'
+import { villas, photo } from '../units'
 
-        <h2
-          className="mt-6 text-[clamp(2rem,4.6vw,3rem)] leading-[1.12] tracking-[-0.02em] text-white"
-          style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}
-        >
-          K Club Cemagi
-          <br />
-          Villas 2, 3, 5 &amp; 7
-        </h2>
+const pins = [[28,41],[28,69],[49,68],[69,67]]
+const beach = 'https://www.google.com/maps/search/?api=1&query=Cemagi+Beach+Bali'
 
-        <p className="mt-5 text-white/60 text-[15px] md:text-[16px] leading-[1.7] max-w-md mx-auto" style={{ fontWeight: 400 }}>
-          Villa 2 has two bedrooms and is listed at $399,000. Villas 3, 5 and 7 have three bedrooms and are listed at $449,000 each.
-        </p>
-
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
-          <a
-            href="./villas.html"
-            className="inline-flex items-center px-7 py-3.5 rounded-full text-[14px] font-medium text-[#0a0a08] transition-all duration-200 hover:brightness-105"
-            style={{ background: '#e7d9b8', boxShadow: '0 10px 28px -10px rgba(231,217,184,0.4)' }}
-          >
-            Compare Villas
-          </a>
-          <a
-            href="#villa"
-            className="inline-flex items-center px-7 py-3.5 rounded-full text-[14px] font-medium text-white transition-all duration-200 hover:bg-white/10"
-            style={{ border: '1px solid rgba(255,255,255,0.22)' }}
-          >
-            Scroll Back Up
-          </a>
+export default function Closing(){
+  const [unit,select] = useState(0)
+  const [index,show] = useState(0)
+  const start = useRef(0)
+  const v = villas[unit]
+  const move = (step:number) => show(i=>(i+step+4)%4)
+  return <>
+    <section id="villas">
+      <div className="heading">
+        <h2>The villas</h2>
+        <a href="./villas.html">Compare all four ↗</a>
+      </div>
+      <div className="showcase">
+        <div className="plan">
+          <img src="./media/plan.webp" loading="lazy" alt="Aerial plan of K Club Cemagi"/>
+          {villas.map((item,i)=><button key={item.id}
+            aria-label={'Villa '+item.id} aria-pressed={unit===i}
+            style={{left:pins[i][0]+'%',top:pins[i][1]+'%'}}
+            onClick={()=>{select(i);show(0)}}>{item.id}</button>)}
+        </div>
+        <div className="gallery" onKeyDown={e=>{
+          if(e.key==='ArrowLeft')move(-1)
+          if(e.key==='ArrowRight')move(1)
+        }}>
+          <img key={photo(v,index)} src={photo(v,index)} loading="lazy" alt={'Villa '+v.id+' photo '+(index+1)}
+            onTouchStart={e=>{start.current=e.touches[0].clientX}}
+            onTouchEnd={e=>{
+              const distance=e.changedTouches[0].clientX-start.current
+              if(Math.abs(distance)>45)move(distance<0?1:-1)
+            }}/>
+          <div>
+            <button className="glass" aria-label="Previous photo" onClick={()=>move(-1)}>←</button>
+            <span aria-live="polite">{index+1} / 4</span>
+            <button className="glass" aria-label="Next photo" onClick={()=>move(1)}>→</button>
+          </div>
+        </div>
+        <div className="details" aria-live="polite">
+          <h3>Villa {v.id}</h3>
+          <span>{v.price}</span>
+          <p>{v.beds} bedrooms &nbsp; / &nbsp; {v.baths} bathrooms</p>
+          <p>{v.build} m² building &nbsp; / &nbsp; {v.land} m² land</p>
+          <a href={'./assets/'+v.id+'.pdf'} download={'Cemagi-'+v.id+'.pdf'}>Brochure ↓</a>
         </div>
       </div>
     </section>
-  )
+    <section id="location">
+      <img src="./media/coast.webp" loading="lazy" alt="K Club Cemagi and the coastline beyond the fields"/>
+      <h2>Cemagi Beach</h2>
+      <a className="glass" target="_blank" rel="noopener" href={beach}>Open in Maps ↗</a>
+    </section>
+    <footer>
+      <div><span>K Club Cemagi</span><a href="#villa">Back to top ↑</a></div>
+      <div><a href={beach}>Cemagi, Bali ↗</a><a href="./villas.html">Compare villas ↗</a></div>
+    </footer>
+  </>
 }

@@ -27,6 +27,7 @@ export default function Scrollymation() {
   const midRef = useRef<HTMLDivElement>(null)
   const arrivalRef = useRef<HTMLDivElement>(null)
 
+  const scrub = useRef<HTMLInputElement>(null)
   const imagesRef = useRef<HTMLImageElement[]>([])
   const drawnFrameRef = useRef(-1)
   const tickingRef = useRef(false)
@@ -39,6 +40,7 @@ export default function Scrollymation() {
     const section = sectionRef.current
     const canvas = canvasRef.current
     if (!section || !canvas) return
+    loadedCountRef.current = 0
     const ctx = canvas.getContext('2d')!
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'medium'
@@ -67,8 +69,8 @@ export default function Scrollymation() {
 
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.25)
-      const w = window.innerWidth
-      const h = window.innerHeight
+      const w = section!.clientWidth
+      const h = canvas!.parentElement!.clientHeight
       canvas!.width = Math.round(w * dpr)
       canvas!.height = Math.round(h * dpr)
       canvas!.style.width = w + 'px'
@@ -98,15 +100,39 @@ export default function Scrollymation() {
       }
     }
 
-    function update() {
+    let displayed = -1
+    let previousTime = 0
+    function update(time = performance.now()) {
       tickingRef.current = false
+      if (disposed) return
       const rect = section!.getBoundingClientRect()
       const total = rect.height - window.innerHeight
       const progress = total > 0 ? Math.min(1, Math.max(0, -rect.top / total)) : 0
 
+      if (scrub.current) {
+        scrub.current.value = String(Math.round(progress * 533))
+        scrub.current.style.setProperty('--position', progress * 100 + '%')
+      }
       const frame = Math.min(FRAME_COUNT - 1, Math.round(progress * (FRAME_COUNT - 1)))
-      if (frame !== drawnFrameRef.current) drawFrame(frame)
-      syncText(progress)
+      // Ease coarse wheel steps. A direct seek always tracks the pointer.
+      const elapsed = Math.min(36, time - previousTime)
+      previousTime = time
+      const delta = frame - displayed
+      if (displayed < 0 || Math.abs(delta) < .5 || Math.abs(delta) > 60 ||
+          scrub.current?.matches(':active') || rect.bottom < innerHeight) {
+        displayed = frame
+      } else {
+        displayed += delta * (1 - Math.exp(-elapsed / 42))
+        onScroll()
+      }
+      const target = Math.round(displayed)
+      for (let offset = 0; offset < FRAME_COUNT; offset++) {
+        const nearest = imagesRef.current[target-offset]?.naturalWidth ? target-offset : target+offset
+        if (!imagesRef.current[nearest]?.naturalWidth) continue
+        if (nearest !== drawnFrameRef.current) drawFrame(nearest)
+        break
+      }
+      syncText(displayed / (FRAME_COUNT - 1))
       // Clear the arrival title before it passes under the fixed navigation.
       if (arrivalRef.current && rect.bottom < window.innerHeight) {
         arrivalRef.current.style.opacity = String(ramp(rect.bottom, 260, 420))
@@ -119,7 +145,7 @@ export default function Scrollymation() {
       requestAnimationFrame(update)
     }
 
-    // ---- Preload every frame, decoding before reveal ----
+    // Decode chapter stops and a sparse pass first for early scrubbing.
     const images: HTMLImageElement[] = new Array(FRAME_COUNT)
     for (let i = 0; i < FRAME_COUNT; i++) {
       const img = new Image()
@@ -132,26 +158,33 @@ export default function Scrollymation() {
       setProgressPct(Math.round((loadedCountRef.current / FRAME_COUNT) * 100))
     }, 80)
 
-    Promise.all(
-      images.map((img, k) => {
-        img.src = framePath(k + 1)
-        return img
-          .decode()
-          .catch(() => new Promise<void>((res) => {
-            if (img.complete && img.naturalWidth) return res()
-            img.onload = () => res()
-            img.onerror = () => res()
-            img.src = framePath(k + 1) + '?retry=1'
-          }))
-          .then(() => { loadedCountRef.current++ })
-      })
-    ).then(() => {
+    // Skip the throwaway StrictMode mount before requesting the sequence.
+    queueMicrotask(() => {
       if (disposed) return
-      window.clearInterval(progressInterval)
-      setProgressPct(100)
-      resize()
-      update()
-      setReady(true)
+      const order = new Set([0, 167, 343, 533])
+      for (const stride of [16, 8, 4, 2, 1]) {
+        for (let k = 0; k < FRAME_COUNT; k += stride) order.add(k)
+      }
+      Promise.all(Array.from(order, async k => {
+        const img = images[k]
+        img.src = framePath(k + 1)
+        try {
+          await img.decode()
+        } catch {
+          if (disposed) return
+          img.src = framePath(k + 1) + '?retry=1'
+          await img.decode().catch(() => undefined)
+        }
+        if (disposed) return
+        if (++loadedCountRef.current === 1) resize()
+        onScroll()
+      })).then(() => {
+        if (disposed) return
+        window.clearInterval(progressInterval)
+        setProgressPct(100)
+        onScroll()
+        setReady(true)
+      })
     })
 
     window.addEventListener('resize', resize)
@@ -165,107 +198,36 @@ export default function Scrollymation() {
     }
   }, [])
 
+  function seek(frame: number, animate = false) {
+    const section = sectionRef.current!
+    const distance = section.offsetHeight - innerHeight
+    const top = scrollY + section.getBoundingClientRect().top + distance * frame / (FRAME_COUNT - 1)
+    scrollTo({top, behavior: animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant'})
+  }
+
   return (
     <div ref={sectionRef} id="villa" className="relative w-full" style={{ height: `${SCROLL_LENGTH_VH}vh` }}>
-      <section className="sticky top-0 h-screen w-full overflow-hidden bg-[#0a0a08]">
-        {/* Preloader */}
-        <div
-          className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-5 bg-[#0a0a08] transition-opacity duration-700"
-          style={{ opacity: ready ? 0 : 1, pointerEvents: ready ? 'none' : 'auto' }}
-        >
-          <span
-            className="text-white/85 text-[15px] tracking-[0.06em]"
-            style={{ fontFamily: 'var(--font-display)', fontWeight: 500 }}
-          >
-            Preparing the approach
-          </span>
-          <div className="w-52 h-[2px] rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.12)' }}>
-            <div
-              className="h-full rounded-full"
-              style={{ width: `${progressPct}%`, background: '#e7d9b8', transition: 'width 0.15s ease' }}
-            />
-          </div>
-          <span className="text-white/40 text-[12px] tabular-nums">{progressPct}%</span>
+      <section className="sticky top-0 h-screen w-full overflow-hidden stage">
+        <img className="poster" src={framePath(1)} alt="Cemagi Beach, Bali" />
+        <canvas ref={canvasRef} className="absolute inset-0" aria-label="Tour from Cemagi Beach through the villa to the pool"/>
+        <div className="shade"/>
+        <div ref={introRef} className="opening">
+          <h1>Cemagi</h1>
+          <p>Freehold villas in Bali &nbsp; / &nbsp; From $399,000</p>
         </div>
-
-        {/* Scroll-scrubbed frame sequence */}
-        <canvas
-          ref={canvasRef}
-          className="absolute inset-0 w-full h-full block transition-opacity duration-700"
-          style={{ opacity: ready ? 1 : 0 }}
-        />
-
-        {/* Legibility scrims */}
-        <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-black/45 via-transparent to-black/55" />
-
-        {/* Intro copy */}
-        <div
-          ref={introRef}
-          className="relative z-10 h-full flex flex-col justify-center px-6 md:px-12 lg:px-16 bg-gradient-to-r from-black/40 to-transparent"
-          style={{ transition: 'opacity 0.4s ease, transform 0.4s ease' }}
-        >
-          <div className="max-w-lg">
-            <span
-              className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] tracking-[0.2em] uppercase text-white/75"
-              style={{ background: 'rgba(20,20,16,0.55)', border: '1px solid rgba(255,255,255,0.12)', fontWeight: 500 }}
-            >
-              Cemagi, Bali
-            </span>
-            <h1
-              className="mt-6 text-[clamp(2.3rem,5.4vw,3.75rem)] leading-[1.07] tracking-[-0.02em] text-white"
-              style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}
-            >
-              K Club Cemagi
-              <br />
-              Private Villas
-            </h1>
-            <p className="mt-5 text-white/70 text-[15px] md:text-[16.5px] leading-[1.72] max-w-md" style={{ fontWeight: 400 }}>
-              Two and three-bedroom villas with private pools in Cemagi, Bali. From $399,000.
-            </p>
+        <div ref={hintRef} className="hint">Scroll to tour ↓</div>
+        <div ref={midRef} className="beat">Inside the villa</div>
+        <div ref={arrivalRef} className="beat">The pool</div>
+        <div className="timeline">
+          <input aria-label="Scrub villa tour" ref={scrub} type="range" min="0" max={FRAME_COUNT-1} defaultValue="0" onChange={e=>seek(+e.currentTarget.value)} />
+          <div>
+            <button onClick={()=>seek(0,true)}>Beach</button>
+            <button onClick={()=>seek(167,true)}>Entrance</button>
+            <button onClick={()=>seek(343,true)}>Living room</button>
+            <button onClick={()=>seek(533,true)}>Pool</button>
           </div>
         </div>
-
-        {/* Scroll hint */}
-        <div
-          ref={hintRef}
-          className="absolute bottom-8 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-2 pointer-events-none"
-        >
-          <span className="text-white/55 text-[11px] tracking-[0.22em] uppercase">Scroll to begin</span>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="text-white/50 animate-bounce">
-            <path d="M3.5 6l4.5 4.5L12.5 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </div>
-
-        {/* Mid beat — appears as the camera crosses the threshold into the villa */}
-        <div
-          ref={midRef}
-          className="absolute inset-x-0 bottom-14 z-10 flex justify-center pointer-events-none"
-          style={{ opacity: 0 }}
-        >
-          <span
-            className="text-white text-[13px] tracking-[0.28em] uppercase px-4 py-2 rounded-full"
-            style={{ background: 'rgba(10,10,8,0.5)', border: '1px solid rgba(255,255,255,0.14)', fontWeight: 500 }}
-          >
-            Step Inside
-          </span>
-        </div>
-
-        {/* Arrival beat — the final poolside reveal */}
-        <div
-          ref={arrivalRef}
-          className="absolute inset-0 z-20 flex flex-col items-center justify-end text-center px-6 pb-20 pointer-events-none"
-          style={{ opacity: 0 }}
-        >
-          <span className="text-[11px] tracking-[0.4em] uppercase text-white/70" style={{ fontWeight: 500 }}>
-            You have arrived
-          </span>
-          <h2
-            className="mt-4 text-white text-[clamp(2.2rem,5.4vw,3.6rem)] leading-[1.05]"
-            style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}
-          >
-            K Club Cemagi
-          </h2>
-        </div>
+        {!ready && <div className="loading" style={{width:progressPct+'%'}}/>}
       </section>
     </div>
   )

@@ -5,7 +5,7 @@ import Closing from './components/Closing'
 
 function App() {
   return (
-    <main className="relative bg-[#0a0a08]">
+    <main className="relative">
       <Navbar />
       <Scrollymation />
       <Closing />
@@ -14,3 +14,4 @@ function App() {
 }
 
 export default App
+
