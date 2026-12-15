@@ -7,13 +7,13 @@ const MID_BEAT_CENTER = 300 / (FRAME_COUNT - 1) // frame 300 = the moment the ca
 const MID_BEAT_WIDTH = 0.045
 const ARRIVAL_START = 0.94 // final "K Club Cemagi" beat
 
-const framePath = (i: number) => `./frames/frame-${String(i).padStart(4, '0')}.jpg`
+const shots = [4, 2, 1, 0]
 
 function ramp(x: number, a: number, b: number) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
   return t * t * (3 - 2 * t)
 }
-// A symmetric bump that rises then falls back to 0 — for the brief mid-scroll label.
+// A symmetric bump that rises then falls back to 0 â€” for the brief mid-scroll label.
 function bump(x: number, center: number, width: number) {
   const t = Math.abs(x - center) / width
   return t >= 1 ? 0 : 1 - t * t * (3 - 2 * t)
@@ -21,65 +21,24 @@ function bump(x: number, center: number, width: number) {
 
 export default function Scrollymation() {
   const sectionRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
   const introRef = useRef<HTMLDivElement>(null)
   const hintRef = useRef<HTMLDivElement>(null)
   const midRef = useRef<HTMLDivElement>(null)
   const arrivalRef = useRef<HTMLDivElement>(null)
+  const [progressPct,setProgressPct]=useState(0)
+  const [ready,setReady]=useState(false)
 
-  const imagesRef = useRef<HTMLImageElement[]>([])
-  const drawnFrameRef = useRef(-1)
-  const tickingRef = useRef(false)
-  
-
-  const [progressPct, setProgressPct] = useState(0)
-  const [ready, setReady] = useState(false)
-
-  useEffect(() => {
-    const section = sectionRef.current
-    const canvas = canvasRef.current
-    if (!section || !canvas) return
-    const ctx = canvas.getContext('2d')!
-    ctx.imageSmoothingEnabled = true
-    ctx.imageSmoothingQuality = 'medium'
-
-    let destRect = { dx: 0, dy: 0, dw: 0, dh: 0 }
-    let disposed = false
-
-    function computeRect() {
-      const w = canvas!.clientWidth
-      const h = canvas!.clientHeight
-      const img = imagesRef.current[0]
-      const ir = img && img.naturalWidth ? img.naturalWidth / img.naturalHeight : 16 / 9
-      const cr = w / h
-      if (cr > ir) destRect = { dw: w, dh: w / ir, dx: 0, dy: (h - w / ir) / 2 }
-      else destRect = { dh: h, dw: h * ir, dy: 0, dx: (w - h * ir) / 2 }
-    }
-
-    function drawFrame(index: number) {
-      const img = imagesRef.current[index]
-      if (!img || !img.complete || img.naturalWidth === 0) return
-      drawnFrameRef.current = index
-      const { dx, dy, dw, dh } = destRect
-      ctx.clearRect(0, 0, canvas!.clientWidth, canvas!.clientHeight)
-      ctx.drawImage(img, dx, dy, dw, dh)
-    }
-
-    function resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.25)
-      const w = window.innerWidth
-      const h = window.innerHeight
-      canvas!.width = Math.round(w * dpr)
-      canvas!.height = Math.round(h * dpr)
-      canvas!.style.width = w + 'px'
-      canvas!.style.height = h + 'px'
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.imageSmoothingEnabled = true
-      ctx.imageSmoothingQuality = 'medium'
-      computeRect()
-      drawFrame(Math.max(0, drawnFrameRef.current))
-    }
-
+  useEffect(()=>{
+    const section=sectionRef.current!
+    const stage=stageRef.current!
+    const photos=Array.from(stage.querySelectorAll('img'))
+    let disposed=false, loaded=0, task=0
+    photos.forEach(img=>img.decode().catch(()=>undefined).then(()=>{
+      if(disposed)return
+      setProgressPct(++loaded*25)
+      if(loaded===4)setReady(true)
+    }))
     function syncText(progress: number) {
       if (introRef.current) {
         const fade = 1 - Math.min(1, progress / INTRO_FADE_END)
@@ -98,77 +57,83 @@ export default function Scrollymation() {
       }
     }
 
-    function update() {
-      tickingRef.current = false
-      const rect = section!.getBoundingClientRect()
-      const total = rect.height - window.innerHeight
-      const progress = total > 0 ? Math.min(1, Math.max(0, -rect.top / total)) : 0
 
-      const frame = Math.min(FRAME_COUNT - 1, Math.round(progress * (FRAME_COUNT - 1)))
-      for (let offset=0;offset<FRAME_COUNT;offset++) {
-        const index = imagesRef.current[frame-offset]?.naturalWidth ? frame-offset : frame+offset
-        if (!imagesRef.current[index]?.naturalWidth) continue
-        if (index !== drawnFrameRef.current) drawFrame(index)
-        break
-      }
+    // Each photograph is a projection plane in a 720 by 405 reference view.
+    // Map a rectangular source onto four measured corners, retaining perspective.
+    const full=[0,0,720,0,720,405,0,405]
+    function mix(a:number[],b:number[],t:number){
+      return a.map((v,i)=>v+(b[i]-v)*t)
+    }
+    function project(q:number[]){
+      const [x,y,b,c,d,e,f,g]=q
+      const ux=b-d,uy=c-e,vx=f-d,vy=g-e
+      const sx=x-b+d-f,sy=y-c+e-g,det=ux*vy-uy*vx
+      const u=(sx*vy-sy*vx)/det,v=(ux*sy-uy*sx)/det
+      return 'matrix3d('+[(b-x+u*b)/720,(c-y+u*c)/720,0,u/720,
+        (f-x+v*f)/405,(g-y+v*g)/405,0,v/405,0,0,1,0,x,y,0,1].join(',')+')'
+    }
+    function update(){
+      task=0
+      const w=stage.clientWidth,h=stage.clientHeight
+      const progress=Math.max(0,Math.min(1,-section.getBoundingClientRect().top/(section.offsetHeight-h)))
+      const t=Math.round(progress*(FRAME_COUNT-1))/(FRAME_COUNT-1)
       syncText(progress)
-    }
-
-    function onScroll() {
-      if (tickingRef.current) return
-      tickingRef.current = true
-      requestAnimationFrame(update)
-    }
-
-    // Start with evenly spaced frames, then fill in the original sequence.
-    // Limit concurrent downloads so mobile browsers need not decode 534 images at once.
-    const images: HTMLImageElement[] = Array.from({length: FRAME_COUNT}, () => new Image())
-    imagesRef.current = images
-    const anchors = Array.from({length: 17}, (_, i) => Math.round(i * (FRAME_COUNT - 1) / 16))
-    const queue = images.map((_, i) => i).filter(i => !anchors.includes(i))
-    let completed = 0
-    let revealed = false
-    function reveal() {
-      if (disposed || revealed) return
-      revealed = true
-      resize()
-      update()
-      setReady(true)
-    }
-    async function load(i: number) {
-      const img = images[i]
-      img.decoding = 'async'
-      await new Promise<void>(resolve => {
-        img.onload = img.onerror = () => resolve()
-        img.src = framePath(i + 1)
-      })
-      if (!disposed && revealed) onScroll()
-    }
-    async function worker() {
-      while (!disposed && anchors.length) {
-        await load(anchors.shift()!)
-        if (!disposed) setProgressPct(Math.round(++completed / 17 * 100))
-        if (completed === 17) reveal()
+      const fit=Math.max(w/720,h/405)
+      const still=matchMedia('(prefers-reduced-motion: reduce)').matches
+      const view=still?Math.round(t*3): -1
+      photos.forEach(img=>img.style.opacity='0')
+      function place(i:number,quad:number[],opacity:number,zoom=1,x=360,y=202.5){
+        if(opacity<=0)return
+        const img=photos[i], scale=fit*zoom
+        img.style.transform='translate3d('+w/2+'px,'+h/2+'px,0) scale('+scale+') translate('+(-x)+'px,'+(-y)+'px) '+project(quad)
+        const feather = still ? 0 : i===1 ? (t<.43 ? 1-ramp(t,.30,.43) : ramp(t,.43,.52)) : i===3 ? 1-ramp(t,.87,.965) : 0
+        const edge=feather*18
+        img.style.maskImage=edge>0 ? ['right','bottom'].map(d=>'linear-gradient(to '+d+',transparent,black '+edge+'%,black '+(100-edge)+'%,transparent)').join(',') : 'none'
+        img.style.maskComposite='intersect'
+        img.style.opacity=String(opacity)
       }
-      while (!disposed && queue.length) {
-        const target = Math.round(Math.min(1, Math.max(0, -section!.getBoundingClientRect().top / (section!.offsetHeight - innerHeight))) * (FRAME_COUNT - 1))
-        const nearest = queue.reduce((a,b) => Math.abs(b-target) < Math.abs(a-target) ? b : a)
-        queue.splice(queue.indexOf(nearest), 1)
-        await load(nearest)
+      if(still){place(view,full,1);return}
+      if(t<.43){
+        // The glass opening and the far living room wall share a sight line.
+        const travel=ramp(t,.012,.43)
+        const z=Math.pow(6.8,travel)
+        const x=360-10*travel,y=202.5-28*travel
+        const inside=[297,151,403,119,403,221,297,207]
+        place(0,full,1,z,x,y)
+        const q=mix(inside,full.map((v,i)=>(v-(i%2?202.5:360))/z+(i%2?y:x)),ramp(t,.16,.43))
+        place(1,q,ramp(t,.1,.27),z,x,y)
+      }else if(t<.74){
+        // Pull back from the timber wall into the wider dining-room photograph.
+        const k=ramp(t,.43,.74)
+        const z=Math.pow(4.55,1-k)
+        const x=360+137*(1-k),y=202.5-57*(1-k)
+        place(2,full,1,z,x,y)
+        const target=[392,86,633,71,595,219,391,187]
+        const center=full.map((v,i)=>(v-(i%2?202.5:360))/z+(i%2?y:x))
+        place(1,mix(center,target,k),1-ramp(t,.475,.565),z,x,y)
+        photos[1].style.zIndex='2'
+      }else{
+        // Move left through the pool-facing glazing and widen out over the water.
+        const k=ramp(t,.74,.986)
+        const z=Math.pow(3.95,k)
+        const x=360-194*k,y=202.5-46*k
+        place(2,full,1,z,x,y)
+        const glass=[18,16,252,66,253,209,16,285]
+        const end=full.map((v,i)=>(v-(i%2?202.5:360))/z+(i%2?y:x))
+        place(3,mix(glass,end,ramp(t,.775,.965)),ramp(t,.778,.858),z,x,y)
       }
     }
-    for (let i=0;i<8;i++) void worker()
-
-    window.addEventListener('resize', resize)
-    window.addEventListener('scroll', onScroll, { passive: true })
-
-    return () => {
-      disposed = true
-
-      window.removeEventListener('resize', resize)
-      window.removeEventListener('scroll', onScroll)
+    function request(){if(!task)task=requestAnimationFrame(update)}
+    addEventListener('scroll',request,{passive:true})
+    addEventListener('resize',request)
+    update()
+    return ()=>{
+      disposed=true
+      cancelAnimationFrame(task)
+      removeEventListener('scroll',request)
+      removeEventListener('resize',request)
     }
-  }, [])
+  },[])
 
   return (
     <div ref={sectionRef} id="villa" className="relative w-full" style={{ height: `${SCROLL_LENGTH_VH}vh` }}>
@@ -193,12 +158,13 @@ export default function Scrollymation() {
           <span className="text-white/40 text-[12px] tabular-nums">{progressPct}%</span>
         </div>
 
-        {/* Scroll-scrubbed frame sequence */}
-        <canvas
-          ref={canvasRef}
-          className="absolute inset-0 w-full h-full block transition-opacity duration-700"
-          style={{ opacity: ready ? 1 : 0 }}
-        />
+        <div ref={stageRef} aria-label="Villa 3 photo tour" className="absolute inset-0 overflow-hidden">
+          {shots.map((shot,i) => (
+            <img key={shot} src={'./assets/unit3-'+shot+'.jpg'} alt={['Pool entrance','Living room','Dining room','Pool'][i]}
+              className="absolute top-0 left-0 max-w-none" width="720" height="405"
+              style={{width:720,height:405,transformOrigin:'0 0',willChange:'transform',opacity:0}}/>
+          ))}
+        </div>
 
         {/* Legibility scrims */}
         <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-black/45 via-transparent to-black/55" />
@@ -206,15 +172,15 @@ export default function Scrollymation() {
         {/* Intro copy */}
         <div
           ref={introRef}
-          className="relative z-10 h-full flex flex-col justify-center px-6 md:px-12 lg:px-16"
-          style={{ transition: 'opacity 0.4s ease, transform 0.4s ease' }}
+          style={{background:"linear-gradient(90deg,rgba(0,0,0,.60),transparent 78%)",transition:"opacity .4s ease,transform .4s ease"}} className="relative z-10 h-full flex flex-col justify-center px-6 md:px-12 lg:px-16"
+
         >
           <div className="max-w-lg">
             <span
               className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] tracking-[0.2em] uppercase text-white/75"
               style={{ background: 'rgba(20,20,16,0.55)', border: '1px solid rgba(255,255,255,0.12)', fontWeight: 500 }}
             >
-              Illustrative walkthrough
+              Villa 3 · Photo tour
             </span>
             <h1
               className="mt-6 text-[clamp(2.3rem,5.4vw,3.75rem)] leading-[1.07] tracking-[-0.02em] text-white"
@@ -224,8 +190,8 @@ export default function Scrollymation() {
               <br />
               Bali, Indonesia
             </h1>
-            <p className="mt-5 text-white/70 text-[15px] md:text-[16.5px] leading-[1.72] max-w-md" style={{ fontWeight: 400 }}>
-              Four private pool villas, five minutes on foot from Cemagi Beach. The walkthrough shows a different property. Select Compare Villas for Cemagi photos.
+            <p className="mt-5 text-white/95 text-[15px] md:text-[16.5px] leading-[1.72] max-w-md" style={{ fontWeight: 400 }}>
+              Four private pool villas, five minutes on foot from Cemagi Beach. From $399,000.
             </p>
           </div>
         </div>
@@ -241,7 +207,7 @@ export default function Scrollymation() {
           </svg>
         </div>
 
-        {/* Mid beat — appears as the camera crosses the threshold into the villa */}
+        {/* Mid beat â€” appears as the camera crosses the threshold into the villa */}
         <div
           ref={midRef}
           className="absolute inset-x-0 bottom-14 z-10 flex justify-center pointer-events-none"
@@ -251,18 +217,18 @@ export default function Scrollymation() {
             className="text-white text-[13px] tracking-[0.28em] uppercase px-4 py-2 rounded-full"
             style={{ background: 'rgba(10,10,8,0.5)', border: '1px solid rgba(255,255,255,0.14)', fontWeight: 500 }}
           >
-            Illustrative interior
+            Villa 3 · Dining room
           </span>
         </div>
 
-        {/* Arrival beat — the final poolside reveal */}
+        {/* Arrival beat â€” the final poolside reveal */}
         <div
           ref={arrivalRef}
           className="absolute inset-0 z-20 flex flex-col items-center justify-end text-center px-6 pb-20 pointer-events-none"
           style={{ opacity: 0 }}
         >
           <span className="text-[11px] tracking-[0.4em] uppercase text-white/70" style={{ fontWeight: 500 }}>
-            Illustrative view
+            Villa 3 · Private pool
           </span>
           <h2
             className="mt-4 text-white text-[clamp(2.2rem,5.4vw,3.6rem)] leading-[1.05]"
