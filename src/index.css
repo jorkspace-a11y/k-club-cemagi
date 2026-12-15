@@ -50,3 +50,58 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-down { animation: none; opacity: 1; transform: none; }
 }
+.glass {
+  display:inline-flex; align-items:center; justify-content:center;
+  color:white; min-height:44px; min-width:44px; border-radius:100px;
+  background:linear-gradient(145deg,#ffffff26,#ffffff08),#10161352;
+  border:1px solid #ffffff70; box-shadow:inset 0 1px 0 #ffffff2e,0 2px 10px #0001;
+  backdrop-filter:blur(16px) saturate(1.35); -webkit-backdrop-filter:blur(16px) saturate(1.35);
+  transition:background-color .2s;
+}
+.glass:hover,.cover-photo:hover .glass{background-color:#ffffff30}
+nav .glass{min-width:136px;font-size:14px;font-weight:500;padding:0 20px}
+nav{background:linear-gradient(#080b09c7,transparent)}
+button{cursor:pointer}
+#compare{background:#101311;min-height:100svh;color:#f7f6f0;font-variant-numeric:tabular-nums}
+.inventory{max-width:1580px;margin:auto;padding:112px 4vw 32px}
+.inventory-title,.property-title,#compare dl div,footer,.photo-nav{display:flex;justify-content:space-between;align-items:center}
+.inventory-title{align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:30px}
+.inventory-title h2,.property-title h3{font-family:var(--font-display);line-height:1.12;font-weight:500;letter-spacing:-.025em}
+.inventory-title h2{font-size:clamp(36px,3.4vw,54px)}
+.inventory-title span,#compare dt,footer{color:#c4c6bf}
+.properties{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(24px,2.6vw,46px)}
+.cover-photo{display:block;position:relative;width:100%;aspect-ratio:1.35;overflow:hidden}
+.cover-photo img{width:100%;height:100%;object-fit:cover;transition:transform .45s}
+.cover-photo:hover img{transform:scale(1.035)}
+.cover-photo .glass{position:absolute;right:12px;bottom:12px}
+.property-title{margin:20px 0 14px;gap:8px;flex-wrap:wrap}
+.property-title h3{font-size:clamp(24px,2vw,32px)}
+.property-title span{font-size:clamp(17px,1.35vw,21px)}
+#compare dl div{border-top:1px solid #ffffff24;padding:10px 0;font-size:16px}
+.file{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-size:15px;margin-top:8px}
+.file:hover,footer a:hover{text-decoration:underline;text-underline-offset:5px}
+footer{margin-top:40px;padding-top:22px;border-top:1px solid #ffffff38;font-size:14px}
+body:has(dialog[open]){overflow:hidden}
+dialog{margin:auto;width:100%;height:100dvh;max-width:none;max-height:none;background:#080908;color:white}
+dialog[open]{display:grid;place-items:center}
+dialog img{width:100%;height:calc(100dvh - 150px);object-fit:contain;touch-action:pan-y}
+dialog button{font-size:22px}
+.close-gallery{position:absolute;right:20px;top:15px}
+.photo-nav{position:absolute;bottom:14px;gap:28px}
+@media(max-width:1020px){
+.properties{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:38px}
+.inventory{padding:100px 5vw 28px}
+}
+@media(max-width:600px){
+nav .glass{min-width:118px;font-size:13px;padding:0 13px}
+nav{padding:16px}
+.inventory-title{display:grid;margin-bottom:22px}
+.inventory-title span{font-size:14px}
+.properties{gap:32px 20px}
+.property-title{display:grid;margin:14px 0 12px;gap:4px}
+.cover-photo{aspect-ratio:.9}
+.cover-photo .glass{right:6px;bottom:6px;min-height:36px;min-width:36px}
+#compare dl div{font-size:14px;gap:4px}
+footer{font-size:13px}
+}
+@media(max-width:360px){#compare dl div{font-size:12px}nav .glass{padding:0 9px}nav{padding-inline:10px}}
