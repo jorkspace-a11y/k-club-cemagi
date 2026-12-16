@@ -8,7 +8,7 @@ export default defineConfig({
     outDir: 'docs',
     assetsDir: 'bundle',
     emptyOutDir: false,
-    rollupOptions: { input: ['index.html', 'villas.html'] },
+    rollupOptions: { input: ['index.html', 'villas.html', 'villa-2.html', 'villa-3.html', 'villa-5.html', 'villa-7.html'] },
   },
   plugins: [react(), tailwindcss()],
 })

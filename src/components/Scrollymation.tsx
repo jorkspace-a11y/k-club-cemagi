@@ -11,15 +11,28 @@ function smooth(x:number){
 export default function Scrollymation(){
   const root=useRef<HTMLDivElement>(null)
   const screen=useRef<HTMLCanvasElement>(null)
+  const beach=useRef<HTMLVideoElement>(null)
+  const paused=useRef(false)
+  const [playing,setPlaying]=useState(false)
   const [still,setStill]=useState(false)
   useEffect(()=>{
     const section=root.current!
     const canvas=screen.current!
+    const video=beach.current!
+    const toggle=section.querySelector<HTMLButtonElement>('.beach-toggle')!
     const ctx=canvas.getContext('2d')
     const reduced=matchMedia('(prefers-reduced-motion: reduce)')
     if(!ctx || reduced.matches){
       queueMicrotask(()=>setStill(true))
       return
+    }
+    let onBeach=false
+    function playBeach(){
+      toggle.hidden=!onBeach
+      if(onBeach && !document.hidden && !paused.current){
+        if(!video.hasAttribute('src'))video.src='./cemagi/surf.mp4'
+        void video.play().catch(()=>{})
+      }else video.pause()
     }
     const cache=new Map<number,HTMLImageElement>()
     const pending=new Set<number>()
@@ -66,6 +79,10 @@ export default function Scrollymation(){
       raf=0
       if(disposed)return
       const rect=section.getBoundingClientRect()
+      if(onBeach!==(rect.top>=-1)){
+        onBeach=rect.top>=-1
+        playBeach()
+      }
       const range=rect.height-canvas.clientHeight
       if(range<=0 || rect.bottom<0)return
       const target=clamp(-rect.top/range)*(count-1)
@@ -78,6 +95,7 @@ export default function Scrollymation(){
         schedule()
       }
       const p=displayed/(count-1)
+      section.style.setProperty('--surf',String(1-smooth(displayed/8)))
       section.style.setProperty('--intro',String(1-clamp(p/.035)))
       section.style.setProperty('--cue',String(1-clamp(p/.015)))
       section.style.setProperty('--inside',String(1-smooth(Math.abs(p-300/533)/.045)))
@@ -98,10 +116,12 @@ export default function Scrollymation(){
       }
       if(nearest<0||last===nearest)return
       const img=cache.get(nearest)!
-      const scale=Math.max(canvas.width/img.width,canvas.height/img.height)
+      // Match the stabilised beach crop as the drone starts moving inland.
+      const crop=1-smooth(nearest/68)
+      const scale=Math.max(canvas.width/img.width,canvas.height/img.height)*(1+.42*crop)
       const w=img.width*scale,h=img.height*scale
       const focus=.5+.34*smooth((nearest-410)/123)
-      ctx!.drawImage(img,(canvas.width-w)*focus,(canvas.height-h)/2,w,h)
+      ctx!.drawImage(img,(canvas.width-w)*focus,(canvas.height-h)*(.5-.1*crop),w,h)
       last=nearest
     }
     function resize(){
@@ -139,10 +159,13 @@ export default function Scrollymation(){
       }
     },1000)
     resize()
+    document.addEventListener('visibilitychange',playBeach)
     window.addEventListener('resize',resize)
     window.addEventListener('scroll',schedule,{passive:true})
     return ()=>{
       disposed=true
+      video.pause()
+      document.removeEventListener('visibilitychange',playBeach)
       clearTimeout(timer)
       controller.abort()
       cancelAnimationFrame(raf)
@@ -152,9 +175,25 @@ export default function Scrollymation(){
   },[])
   return <div id="villa" ref={root} className={still?'still':''} tabIndex={-1}>
     <div className="stage">
-      <img src={path(0)} alt="Cemagi Beach from the water" fetchPriority="high"/>
+      <img src="./cemagi/surf.jpg" alt="Cemagi Beach from the water" fetchPriority="high"/>
       <canvas ref={screen} aria-label="From the coast through the villa entrance and living room to the pool"/>
-      <div className="opening"><h1>K Club Cemagi</h1><p>Two- and three-bedroom pool villas in Bali</p></div>
+      <video ref={beach} muted playsInline loop poster="./cemagi/surf.jpg" aria-hidden="true"
+        onPlaying={()=>setPlaying(true)} onPause={()=>setPlaying(false)}/>
+      <button type="button" hidden className="beach-toggle" aria-label={playing?'Pause beach video':'Play beach video'}
+        onClick={()=>{
+          const video=beach.current!
+          paused.current=!video.paused
+          if(paused.current)video.pause()
+          else void video.play().catch(()=>{})
+        }}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d={playing?'M3 2h3v12H3zM10 2h3v12h-3z':'M3 1l11 7-11 7z'}/>
+        </svg>
+      </button>
+      <div className="opening">
+        <span>K Club Group</span>
+        <h1>Freehold ownership<br/>at K Club Cemagi</h1>
+      </div>
       <div className="cue">Scroll to tour <svg width="16" height="28" viewBox="0 0 16 28" fill="none" stroke="currentColor" aria-hidden="true"><path d="M8 0v26m-6-6 6 6 6-6"/></svg></div>
       <div className="inside">Living room</div><div className="pool">Private pool</div>
     </div>
