@@ -3,15 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="./media/mark.png" />
-    <link rel="preload" href="./cemagi/Almarai-Regular.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Explore freehold villa ownership at K Club Cemagi in Bali and the property management services offered by K Club Group." />
-    <link rel="preload" href="./cemagi/shore-mobile.webp" as="image" media="(orientation: portrait)" />
-    <link rel="preload" href="./cemagi/shore.webp" as="image" media="(orientation: landscape)" />
     <title>K Club Cemagi, Bali | K Club Group</title>
     <meta property="og:image" content="https://jorkspace-a11y.github.io/k-club-cemagi/cemagi/unit2-1.webp" />
   </head>
   <body>
+    <style>
+      body > #beach { position:fixed; inset:0; width:100%; height:100svh; object-fit:cover; background:#204747 }
+    </style>
+    <video id="beach" autoplay muted playsinline loop preload="auto" aria-hidden="true">
+      <source media="(prefers-reduced-motion: no-preference) and (orientation: portrait)" src="./cemagi/shore-mobile.mp4" type="video/mp4"/>
+      <source media="(prefers-reduced-motion: no-preference)" src="./cemagi/shore.mp4" type="video/mp4"/>
+    </video>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

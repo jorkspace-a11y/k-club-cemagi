@@ -1,9 +1,9 @@
-import {useEffect, useRef, useState} from 'react'
+import {useLayoutEffect, useRef, useState} from 'react'
 
 const shore=matchMedia('(orientation: portrait)').matches?'./cemagi/shore-mobile':'./cemagi/shore'
 function startVideo(video:HTMLVideoElement){
   video.muted=true
-  if(!video.hasAttribute('src'))video.src=shore+'.mp4'
+  if(video.networkState===video.NETWORK_NO_SOURCE)video.src=shore+'.mp4'
   void video.play().catch(()=>{}) // The play button remains available if autoplay is blocked.
 }
 
@@ -18,21 +18,33 @@ function smooth(x:number){
 export default function Scrollymation(){
   const root=useRef<HTMLDivElement>(null)
   const screen=useRef<HTMLCanvasElement>(null)
-  const beach=useRef<HTMLVideoElement>(null)
+  // Reuse the player started by the HTML parser without restarting its download.
+  const video=document.getElementById('beach') as HTMLVideoElement
   const paused=useRef(false)
   const [playing,setPlaying]=useState(false)
   const [still,setStill]=useState(false)
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const section=root.current!
     const canvas=screen.current!
-    const video=beach.current!
+    canvas.after(video)
+    const sync=()=>setPlaying(!video.paused)
+    video.addEventListener('playing',sync)
+    video.addEventListener('pause',sync)
+    const cleanup=()=>{
+      video.removeEventListener('playing',sync)
+      video.removeEventListener('pause',sync)
+      video.pause()
+    }
+    queueMicrotask(sync)
     const toggle=section.querySelector<HTMLButtonElement>('.beach-toggle')!
     const ctx=canvas.getContext('2d')
     const reduced=matchMedia('(prefers-reduced-motion: reduce)')
     if(!ctx || reduced.matches){
       toggle.hidden=false
+      video.pause()
+      video.removeAttribute('autoplay')
       queueMicrotask(()=>setStill(true))
-      return
+      return cleanup
     }
     let onBeach=false
     function playBeach(){
@@ -178,7 +190,7 @@ export default function Scrollymation(){
     window.addEventListener('scroll',schedule,{passive:true})
     return ()=>{
       disposed=true
-      video.pause()
+      cleanup()
       document.removeEventListener('visibilitychange',playBeach)
       video.removeEventListener('playing',schedule)
       controller.abort()
@@ -186,16 +198,13 @@ export default function Scrollymation(){
       window.removeEventListener('resize',resize)
       window.removeEventListener('scroll',schedule)
     }
-  },[])
+  },[video])
   return <div id="villa" ref={root} className={still?'still':''} tabIndex={-1}>
     <div className="stage">
-      <img src={shore+'.webp'} alt="Cemagi Beach from the water" fetchPriority="high"/>
+      <img src={shore+'.webp'} alt="Cemagi Beach from the water" fetchPriority="low"/>
       <canvas ref={screen} aria-label="From the coast through the villa entrance and living room to the pool"/>
-      <video ref={beach} muted playsInline loop preload="auto" poster={shore+'.webp'} aria-hidden="true"
-        onPlaying={()=>setPlaying(true)} onPause={()=>setPlaying(false)}/>
       <button type="button" hidden className="beach-toggle" aria-label={playing?'Pause beach video':'Play beach video'}
         onClick={()=>{
-          const video=beach.current!
           paused.current=!video.paused
           if(paused.current)video.pause()
           else startVideo(video)
