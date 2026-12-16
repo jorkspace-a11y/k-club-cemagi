@@ -41,7 +41,7 @@ body:has(dialog[open]){overflow:hidden}
 .stage img,.stage canvas,.stage video,.stage:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
 .stage video{opacity:var(--surf,1);pointer-events:none}
 .beach-toggle{position:absolute;bottom:2%;right:var(--pad);justify-content:center;width:44px;color:white;z-index:1}
-.beach-toggle[hidden],.still .beach-toggle,.still video{display:none}
+.beach-toggle[hidden]{display:none}
 @media(max-width:760px){.beach-toggle{bottom:calc(5% - 8px)}}
 .stage:after{content:"";background:linear-gradient(#08232550,transparent 27%,transparent 45%,#051818c9);z-index:-1}
 .opening,.cue,.inside,.pool{position:absolute;bottom:11%;left:9vw}

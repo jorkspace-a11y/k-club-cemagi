@@ -1,5 +1,12 @@
 import {useEffect, useRef, useState} from 'react'
 
+const shore=matchMedia('(orientation: portrait)').matches?'./cemagi/shore-mobile':'./cemagi/shore'
+function startVideo(video:HTMLVideoElement){
+  video.muted=true
+  if(!video.hasAttribute('src'))video.src=shore+'.mp4'
+  void video.play().catch(()=>{}) // The play button remains available if autoplay is blocked.
+}
+
 const count = 534
 const path = (i:number) => './frames/frame-'+String(i+1).padStart(4,'0')+'.jpg'
 const clamp = (x:number) => Math.max(0,Math.min(1,x))
@@ -23,6 +30,7 @@ export default function Scrollymation(){
     const ctx=canvas.getContext('2d')
     const reduced=matchMedia('(prefers-reduced-motion: reduce)')
     if(!ctx || reduced.matches){
+      toggle.hidden=false
       queueMicrotask(()=>setStill(true))
       return
     }
@@ -30,8 +38,7 @@ export default function Scrollymation(){
     function playBeach(){
       toggle.hidden=!onBeach
       if(onBeach && !document.hidden && !paused.current){
-        if(!video.hasAttribute('src'))video.src='./cemagi/surf.mp4'
-        void video.play().catch(()=>{})
+        startVideo(video)
       }else video.pause()
     }
     const cache=new Map<number,HTMLImageElement>()
@@ -79,13 +86,21 @@ export default function Scrollymation(){
       raf=0
       if(disposed)return
       const rect=section.getBoundingClientRect()
-      if(onBeach!==(rect.top>=-1)){
-        onBeach=rect.top>=-1
+      const visible=rect.top> -canvas.clientHeight*.09
+      if(onBeach!==visible){
+        onBeach=visible
         playBeach()
       }
       const range=rect.height-canvas.clientHeight
       if(range<=0 || rect.bottom<0)return
       const target=clamp(-rect.top/range)*(count-1)
+      // Reserve startup bandwidth for the beach until playback or a real scroll.
+      if(target===0 && video.readyState<2 && !cache.size)return
+      if(!onBeach && !warming && !connection?.saveData){
+        warming=true
+        void warm()
+        void warm()
+      }
       const delta=target-displayed
       const elapsed=Math.min(40,time-previous)
       previous=time
@@ -152,12 +167,11 @@ export default function Scrollymation(){
         }
       }
     }
-    const timer=setTimeout(()=>{
-      if(!connection?.saveData && !disposed){
-        void warm()
-        void warm()
-      }
-    },1000)
+    let warming=false
+    video.addEventListener('playing',schedule)
+    // Start before the first animation frame, including on a restored page.
+    onBeach=section.getBoundingClientRect().top> -canvas.clientHeight*.09
+    playBeach()
     resize()
     document.addEventListener('visibilitychange',playBeach)
     window.addEventListener('resize',resize)
@@ -166,7 +180,7 @@ export default function Scrollymation(){
       disposed=true
       video.pause()
       document.removeEventListener('visibilitychange',playBeach)
-      clearTimeout(timer)
+      video.removeEventListener('playing',schedule)
       controller.abort()
       cancelAnimationFrame(raf)
       window.removeEventListener('resize',resize)
@@ -175,16 +189,16 @@ export default function Scrollymation(){
   },[])
   return <div id="villa" ref={root} className={still?'still':''} tabIndex={-1}>
     <div className="stage">
-      <img src="./cemagi/surf.jpg" alt="Cemagi Beach from the water" fetchPriority="high"/>
+      <img src={shore+'.webp'} alt="Cemagi Beach from the water" fetchPriority="high"/>
       <canvas ref={screen} aria-label="From the coast through the villa entrance and living room to the pool"/>
-      <video ref={beach} muted playsInline loop poster="./cemagi/surf.jpg" aria-hidden="true"
+      <video ref={beach} muted playsInline loop preload="auto" poster={shore+'.webp'} aria-hidden="true"
         onPlaying={()=>setPlaying(true)} onPause={()=>setPlaying(false)}/>
       <button type="button" hidden className="beach-toggle" aria-label={playing?'Pause beach video':'Play beach video'}
         onClick={()=>{
           const video=beach.current!
           paused.current=!video.paused
           if(paused.current)video.pause()
-          else void video.play().catch(()=>{})
+          else startVideo(video)
         }}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
           <path d={playing?'M3 2h3v12H3zM10 2h3v12h-3z':'M3 1l11 7-11 7z'}/>

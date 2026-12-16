@@ -146,7 +146,7 @@ function Villa({unit}:{unit:Unit}){
       </div>
       <div className="photographs">
         {views[id].map((room,i)=><figure className="print" key={room}>
-          <img src={'./cemagi/unit'+id+'-'+photos[i]+'.webp'} alt={id>=5 && i ? room : room+' in Villa '+id} decoding="async"/>
+          <img loading="lazy" src={'./cemagi/unit'+id+'-'+photos[i]+'.webp'} alt={id>=5 && i ? room : room+' in Villa '+id} decoding="async"/>
         </figure>)}
         <a tabIndex={-1} className="photo-link" href={villaPage(id)} aria-label={'View Villa '+id+' details'}/>
       </div>

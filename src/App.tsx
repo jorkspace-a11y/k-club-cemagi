@@ -67,7 +67,7 @@ function Header(){
     }}>
       <div className="menu-body">
         <div className="menu-cover">
-          <img src="./cemagi/unit2-3.webp" alt=""/>
+          <img loading="lazy" src="./cemagi/unit2-3.webp" alt=""/>
           <img className="menu-mark" width="36" src="./media/mark.png" alt="K Club Cemagi"/>
           <button aria-label="Close menu" onClick={()=>dialog.current?.close()}>
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
